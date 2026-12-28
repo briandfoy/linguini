@@ -61,7 +61,7 @@ subtest 'reads bytes' => sub {
 subtest 'reads decoded text' => sub {
 	my $path  = make_file( 'decoded.ini', "a=\xC3\xA9\n" );
 	my $fh    = open_file( $path, '<:encoding(UTF-8)' );
-	my $value = $class->read_handle( $fh )->global( 'a' );
+	my $value = $class->read_fh( $fh )->global( 'a' );
 	is $value, "\xE9", 'the value is decoded';
 	is length $value, 1, 'the value has one character';
 	};
@@ -69,13 +69,13 @@ subtest 'reads decoded text' => sub {
 subtest 'reads from the current line' => sub {
 	my $fh = open_file( make_file( 'current.ini', "a=1\nb=2\n" ) );
 	my $first = <$fh>;
-	is_deeply $class->read_handle( $fh )->as_hash, { '.' => { b => 2 } },
+	is_deeply $class->read_fh( $fh )->as_hash, { '.' => { b => 2 } },
 		'only the rest of the file is read';
 	};
 
 subtest 'leaves the handle open' => sub {
 	my $fh = open_file( make_file( 'open.ini', "a=1\n" ) );
-	$class->read_handle( $fh );
+	$class->read_fh( $fh );
 	ok close $fh, 'the caller can still close it';
 	};
 
@@ -85,25 +85,25 @@ subtest 'reads other kinds of handles' => sub {
 	my $expected = { '.' => { a => 1 } };
 
 	my $object = IO::File->new( $path, 'r' ) or die "Could not open '$path': $!";
-	is_deeply $class->read_handle( $object )->as_hash, $expected, 'an IO::File object';
+	is_deeply $class->read_fh( $object )->as_hash, $expected, 'an IO::File object';
 
 	open GLOB_HANDLE, '<', $path or die "Could not open '$path': $!";
-	is_deeply $class->read_handle( *GLOB_HANDLE )->as_hash, $expected, 'a glob';
+	is_deeply $class->read_fh( *GLOB_HANDLE )->as_hash, $expected, 'a glob';
 	close GLOB_HANDLE;
 
 	open my $memory, '<', \$content or die "Could not open the string: $!";
-	is_deeply $class->read_handle( $memory )->as_hash, $expected, 'an in-memory handle';
+	is_deeply $class->read_fh( $memory )->as_hash, $expected, 'an in-memory handle';
 	};
 
 subtest 'allows empty input' => sub {
 	my $path = make_file( 'empty.ini', '' );
 	is_deeply $class->read_file( $path )->as_hash, {}, 'an empty file';
-	is_deeply $class->read_handle( open_file( $path ) )->as_hash, {}, 'a handle to an empty file';
+	is_deeply $class->read_fh( open_file( $path ) )->as_hash, {}, 'a handle to an empty file';
 
 	my $fh = open_file( make_file( 'finished.ini', "a=1\n" ) );
 	my @lines = <$fh>;
-	is_deeply $class->read_handle( $fh )->as_hash, {}, 'a handle already read to the end';
-	is_deeply $class->read_handle( $fh )->as_hash, {}, 'the same handle again';
+	is_deeply $class->read_fh( $fh )->as_hash, {}, 'a handle already read to the end';
+	is_deeply $class->read_fh( $fh )->as_hash, {}, 'the same handle again';
 	};
 
 subtest 'ignores the caller\'s $/' => sub {
@@ -115,7 +115,7 @@ subtest 'ignores the caller\'s $/' => sub {
 		local $/ = $separator;
 
 		is_deeply $class->read_file( $path )->as_hash, $expected, "read_file in $label";
-		is_deeply $class->read_handle( open_file( $path ) )->as_hash, $expected, "read_handle in $label";
+		is_deeply $class->read_fh( open_file( $path ) )->as_hash, $expected, "read_fh in $label";
 		is $/, $separator, "\$/ is unchanged after $label";
 		}
 	};
@@ -129,8 +129,8 @@ subtest 'leaves the caller\'s $! alone' => sub {
 
 	my $fh = open_file( $path );
 	$! = 1;
-	$class->read_handle( $fh );
-	is $! + 0, 1, 'after read_handle';
+	$class->read_fh( $fh );
+	is $! + 0, 1, 'after read_fh';
 
 	# $! + 0 is read at once, since the test functions can change $!
 	$! = 1;
@@ -141,11 +141,11 @@ subtest 'leaves the caller\'s $! alone' => sub {
 
 	my $write_only = open_file( $path, '>>' );
 	$! = 1;
-	$lived = eval { $class->read_handle( $write_only ); 1 };
+	$lived = eval { $class->read_fh( $write_only ); 1 };
 	$after = $! + 0;
 	close $write_only;  # fails after the bad read, and would warn if left to perl
-	ok ! $lived, 'read_handle dies';
-	is $after, 1, 'after read_handle dies';
+	ok ! $lived, 'read_fh dies';
+	is $after, 1, 'after read_fh dies';
 	};
 
 subtest 'names the file in errors' => sub {
@@ -159,7 +159,7 @@ subtest 'names the file in errors' => sub {
 subtest 'names the handle in errors' => sub {
 	my $fh = open_file( make_file( 'broken_handle.ini', "a=1\nabc\n" ) );
 	my $line = __LINE__ + 1;
-	ok ! eval { $class->read_handle( $fh ); 1 }, 'read_handle dies';
+	ok ! eval { $class->read_fh( $fh ); 1 }, 'read_fh dies';
 	like $@, qr/\ASyntax error at line 2 of the filehandle: 'abc' at \Q$0\E line $line\b/,
 		'the message names the handle and the caller';
 	};
@@ -182,7 +182,7 @@ subtest 'can\'t read' => sub {
 	my $path = make_file( 'write_only.ini', '' );
 	my $fh   = open_file( $path, '>>' );
 	$line = __LINE__ + 1;
-	ok ! eval { $class->read_handle( $fh ); 1 }, 'read_handle dies for a write-only handle';
+	ok ! eval { $class->read_fh( $fh ); 1 }, 'read_fh dies for a write-only handle';
 	like $@, qr/\ACould not read the filehandle: .+ at \Q$0\E line $line\b/,
 		'the message names the handle and the caller';
 	close $fh;  # fails after the bad read, and would warn if left to perl
@@ -205,14 +205,14 @@ subtest 'a read that fails part way' => sub {
 		binmode $reader, $layer;
 
 		my $line = __LINE__ + 1;
-		ok ! eval { $class->read_handle( $reader ); 1 }, "read_handle dies with $label";
+		ok ! eval { $class->read_fh( $reader ); 1 }, "read_fh dies with $label";
 		like $@, qr/\ACould not read the filehandle: \Q$reason\E at \Q$0\E line $line\b/,
 			'the message says why';
 		}
 
 	my( $reader, $writer ) = make_pipe( "a=1\nb=" );
 	my $line = __LINE__ + 1;
-	ok ! eval { $class->read_handle( *$reader ); 1 }, 'read_handle dies for a glob';
+	ok ! eval { $class->read_fh( *$reader ); 1 }, 'read_fh dies for a glob';
 	like $@, qr/\ACould not read the filehandle: \Q$reason\E at \Q$0\E line $line\b/,
 		'the message says why';
 
@@ -232,16 +232,20 @@ subtest 'a read that fails part way' => sub {
 subtest 'reads a whole pipe' => sub {
 	my( $reader, $writer ) = make_pipe( "a=1\nb=2\n" );
 	close $writer;
-	is_deeply $class->read_handle( $reader )->as_hash, { '.' => { a => 1, b => 2 } },
+	is_deeply $class->read_fh( $reader )->as_hash, { '.' => { a => 1, b => 2 } },
 		'the config is right';
 	};
 
 subtest 'reads a tied handle that leaves $! set' => sub {
 	tie *TIED, 'TiedHandle', "a=1\n";
-	my $config = eval { $class->read_handle( \*TIED ) };
-	is $@, '', 'read_handle lives';
+	my $config = eval { $class->read_fh( \*TIED ) };
+	is $@, '', 'read_fh lives';
 	is_deeply eval { $config->as_hash }, { '.' => { a => 1 } }, 'the config is right';
 	untie *TIED;
+	};
+
+subtest 'the old name is gone' => sub {
+	ok ! $class->can( 'read_handle' ), 'there is no read_handle';
 	};
 
 subtest 'no file name' => sub {
@@ -264,12 +268,12 @@ subtest 'not a handle' => sub {
 	foreach my $row ( [ 'a file name', 'app.ini' ], [ 'undef', undef ], [ 'a closed handle', $closed ] ) {
 		my( $label, $fh ) = @$row;
 		my $line = __LINE__ + 1;
-		ok ! eval { $class->read_handle( $fh ); 1 }, "read_handle dies for $label";
+		ok ! eval { $class->read_fh( $fh ); 1 }, "read_fh dies for $label";
 		like $@, qr/\ANot an open filehandle at \Q$0\E line $line\b/, 'the message says so';
 		}
 
 	my $line = __LINE__ + 1;
-	ok ! eval { $class->read_handle(); 1 }, 'read_handle dies with no argument';
+	ok ! eval { $class->read_fh(); 1 }, 'read_fh dies with no argument';
 	like $@, qr/\ANot an open filehandle at \Q$0\E line $line\b/, 'the message says so';
 	};
 

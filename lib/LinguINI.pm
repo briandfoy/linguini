@@ -19,7 +19,7 @@ LinguINI - A lean INI file reader and writer
 
 	# or from a string, or from an open filehandle
 	my $from_string = LinguINI->read_string( $text );
-	my $from_handle = LinguINI->read_handle( $fh );
+	my $from_handle = LinguINI->read_fh( $fh );
 
 	my $name = $config->global( 'name' );  # global key
 	my $port = $config->get( 'server', 'port' );
@@ -116,7 +116,7 @@ sub read_file( $class, $path = undef ) {
 	return bless { data => _parse( $text, $path ), text => $text }, $class;
 	}
 
-=item read_handle( $fh )
+=item read_fh( $fh )
 
 Reads from the current position of C<$fh> to the end, returns the
 object, and leaves the handle open. It takes any open filehandle, including an
@@ -137,7 +137,7 @@ partway, it dies, and never parses just the part it got.
 
 =cut
 
-sub read_handle( $class, $fh = undef ) {
+sub read_fh( $class, $fh = undef ) {
 	local( $!, $@ );
 	require Scalar::Util;
 	_croak( 'Not an open filehandle' ) unless defined Scalar::Util::openhandle( $fh );
@@ -338,7 +338,7 @@ would join a blank line's LF, the new line ends in CRLF.
 
 A path is written as bytes, so the text and the values must be bytes. It
 dies if the text has characters that don't fit in a byte. It also dies
-if C<read_handle> read decoded text and the output has a character that
+if C<read_fh> read decoded text and the output has a character that
 isn't ASCII, since writing it as bytes would change the file's encoding.
 To write decoded text, open the file with an encoding layer and pass the
 handle.
@@ -530,14 +530,14 @@ Section names and keys are case-sensitive.
 
 There's no encoding option. C<read_file> gives you bytes. To get
 decoded text, open the file with an encoding layer and pass the handle
-to C<read_handle>:
+to C<read_fh>:
 
 	open my $fh, '<:encoding(UTF-8)', 'app.ini'
 		or die "Could not open app.ini: $!";
-	my $config = LinguINI->read_handle( $fh );
+	my $config = LinguINI->read_fh( $fh );
 
 If you write to a path, the text and the values must be bytes. After
-C<read_handle> decodes, C<write> dies rather than write non-ASCII text to
+C<read_fh> decodes, C<write> dies rather than write non-ASCII text to
 a path. It can't do that for text that you decoded yourself and gave to
 C<read_string>, or for decoded values that you give to C<set> after
 C<read_file>.

@@ -118,7 +118,7 @@ subtest 'keeps the text it read from a file' => sub {
 	is $class->read_file( $path )->{text}, $original, 'read_file';
 
 	open my $fh, '<:raw', $path or die "Could not open '$path': $!";
-	is $class->read_handle( $fh )->{text}, $original, 'read_handle';
+	is $class->read_fh( $fh )->{text}, $original, 'read_fh';
 	};
 
 subtest 'subclasses' => sub {
@@ -128,7 +128,7 @@ subtest 'subclasses' => sub {
 	foreach my $row (
 		[ 'read_string', MySubclass->read_string( $text ) ],
 		[ 'read_file',   MySubclass->read_file( $path ) ],
-		[ 'read_handle', MySubclass->read_handle( $fh ) ],
+		[ 'read_fh', MySubclass->read_fh( $fh ) ],
 		) {
 		my( $method, $config ) = @$row;
 		isa_ok $config, 'MySubclass', "the object from $method";

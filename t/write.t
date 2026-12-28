@@ -207,7 +207,7 @@ subtest 'decoded text' => sub {
 		[ 'an in-memory handle', sub { open my $fh, '<:encoding(UTF-8)', \$bytes or die; $fh } ],
 		) {
 		my( $label, $open ) = @$row;
-		my $config = $class->read_handle( $open->() );
+		my $config = $class->read_fh( $open->() );
 		my $path = make_file( "old\n" );
 
 		my $line = __LINE__ + 1;
@@ -221,12 +221,12 @@ subtest 'decoded text' => sub {
 		is slurp( $path ), $bytes, 'a handle works';
 		}
 
-	my $config = $class->read_handle( $handle->( '<:encoding(UTF-8)' ) );
+	my $config = $class->read_fh( $handle->( '<:encoding(UTF-8)' ) );
 	$config->set( '.', 'name', 'cafe' );
 	is written( $config ), "name = cafe\n", 'ASCII output can go to a path';
 
 	foreach my $layer ( '<', '<:raw', '<:crlf', '<:utf8:bytes' ) {
-		is written( $class->read_handle( $handle->( $layer ) ) ), $bytes, "$layer doesn't decode";
+		is written( $class->read_fh( $handle->( $layer ) ) ), $bytes, "$layer doesn't decode";
 		}
 	};
 
@@ -268,7 +268,7 @@ subtest 'writes to a handle' => sub {
 subtest 'writes decoded text to a handle' => sub {
 	my $path = make_file( "\xEF\xBB\xBF; \xE2\x98\xBA\n\xC3\xA9 = \xC3\xA9 ; c\n" );
 	open my $in, '<:encoding(UTF-8)', $path or die "Could not open '$path': $!";
-	my $config = $class->read_handle( $in );
+	my $config = $class->read_fh( $in );
 	$config->set( '.', "\xE9", "\x{263A}" );
 
 	open my $out, '>:encoding(UTF-8)', "$dir/decoded.out" or die "Could not open: $!";
@@ -418,7 +418,7 @@ subtest 'leaves the caller\'s variables alone' => sub {
 subtest 'reading a handle leaves $@ alone' => sub {
 	open my $fh, '<', make_file( "a=1\n" ) or die "Could not open: $!";
 	$@ = "keep\n";
-	$class->read_handle( $fh );
+	$class->read_fh( $fh );
 	is $@, "keep\n", '$@ is unchanged';
 	};
 

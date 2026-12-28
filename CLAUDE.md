@@ -39,11 +39,11 @@ core modules. This file is not distributed.
 ## Behavior to preserve
 
 * The three class methods, `read_file`, `read_string`, and
-  `read_handle`, return an object of the class they're called on, or
+  `read_fh`, return an object of the class they're called on, or
   die.
 * The object is a hash with `data`, the hash of hashes, and `text`,
   exactly what was read, with its byte order mark, comments, and line
-  endings. From `read_handle` it also has `decoded`, which is true if the
+  endings. From `read_fh` it also has `decoded`, which is true if the
   handle's last layer is `utf8`.
 * `write` to a path dies for non-ASCII output from decoded text, so it
   can't silently change a file's encoding. `utf8::is_utf8` can't be used
@@ -115,7 +115,7 @@ core modules. This file is not distributed.
 * `LinguINI::Section::get` is in the same file, with no `package` block,
   which would be another scope.
 * There are no options, not even for the encoding. Callers decode by
-  opening the file with a layer and using `read_handle`.
+  opening the file with a layer and using `read_fh`.
 * The module starts with `use v5.36` instead of `use strict` and
   `use warnings`. It turns both on without loading either file, which
   keeps startup fast.
