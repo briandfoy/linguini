@@ -41,19 +41,20 @@ core modules. This file is not distributed.
 * The three class methods, `read_file`, `read_string`, and
   `read_fh`, return an object of the class they're called on, or
   die.
+* LinguINI reads and writes only UTF-8. Anyone who wants something else
+  converts it.
 * Every section name, key, and value that the module returns is a decoded
-  string. A file has to be UTF-8, and `set` takes decoded strings.
+  string. `read_file` dies if the file isn't UTF-8, and `set` takes
+  decoded strings.
 * A handle whose last layer is `utf8` gives characters, which are used as
-  they are. Any other handle, a tied one included, gives bytes, which
-  have to be UTF-8. `read_string` takes characters.
+  they are, though `read_fh` dies if they're malformed. Any other handle,
+  a tied one included, gives bytes, which have to be UTF-8. `read_string`
+  takes characters.
 * The object is a hash with `data`, the hash of hashes, and `text`, the
   decoded text that was read, with its byte order mark, comments, and
-  line endings. From `read_fh` it also has `other_encoding`, which is
-  true if the handle had an `:encoding` layer for something other than
-  UTF-8.
-* `write` to a path writes UTF-8. It dies for non-ASCII output if
-  `other_encoding` is true, so it can't silently change a file's
-  encoding.
+  line endings.
+* `write` to a path always writes UTF-8, even for text that came through
+  a layer for another encoding.
 * `write` to a handle prints characters if the handle's last output layer
   is `utf8`, and UTF-8 bytes otherwise.
 * `utf8::is_utf8` can't decide any of this, since it shows how perl
@@ -127,9 +128,10 @@ core modules. This file is not distributed.
   one during the parse made parsing up to 2.5% slower.
 * `LinguINI::Section::get` is in the same file, with no `package` block,
   which would be another scope.
-* There are no options, not even for the encoding. UTF-8 is the default,
-  and callers use another encoding by opening the file with a layer and
-  using `read_fh`.
+* brian's rule: "we document that we only read and write UTF-8. If they
+  want something else, they have to convert". So there are no options, not
+  even for the encoding, and nothing remembers a handle's encoding. A
+  handle with an encoding layer is one way to convert.
 * Decoding and encoding use `utf8::decode` and `utf8::encode`, which are
   built in. `Encode` would be another module to load. `utf8::decode` also
   takes surrogates and code points above U+10FFFF.

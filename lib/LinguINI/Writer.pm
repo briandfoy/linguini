@@ -65,8 +65,6 @@ sub _write ( $self, $target ) {
 		};
 	LinguINI::_croak( "Could not write $name: it would not read back the same" )
 		unless _same( $read, $self->{data} );
-	LinguINI::_croak( "Could not write $name: its text came from a handle with another encoding, so write to a filehandle with the same layer" )
-		if ! $handle and $self->{other_encoding} and $output =~ /[^\x00-\x7F]/;
 
 	# A handle that encodes gets characters, and everything else gets UTF-8. A
 	# tied handle doesn't encode. See read_fh about the glob.

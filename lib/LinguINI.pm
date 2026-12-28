@@ -152,13 +152,11 @@ sub read_fh ( $class, $fh = undef ) {
 	*HANDLE = $fh;
 	my @layers = tied *HANDLE ? () : PerlIO::get_layers( *HANDLE );
 
+	# A layer doesn't always check what it decodes, as :utf8 doesn't
 	my $text = _slurp( $fh, 'the filehandle' );
 	_croak( "Could not read the filehandle: it isn't UTF-8" )
-		unless @layers && $layers[-1] eq 'utf8' or utf8::decode( $text );
-
-	# perl gives UTF-8 layers the names utf8 and utf-8-strict
-	my $other = grep /\Aencoding\((?!utf8\)|utf-8-strict\))/, @layers;
-	return bless { data => _parse( $text, 'the filehandle' ), text => $text, other_encoding => $other }, $class;
+		unless @layers && $layers[-1] eq 'utf8' ? utf8::valid( $text ) : utf8::decode( $text );
+	return bless { data => _parse( $text, 'the filehandle' ), text => $text }, $class;
 	}
 
 =item read_string( $text )

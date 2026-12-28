@@ -113,17 +113,15 @@ foreach my $bad ( '', "a\nb", "a\n", "a\rb", "a\0b", ' a', 'a ', 'a]', 'a]b', 'a
 	refused "the section [$label]", unreadable( 'k' ), $bad, 'k', 1, 0;
 	}
 
-foreach my $bad ( "\x{FEFF}k" ) {
-	my $label = $bad =~ s/([^ -~])/sprintf '\\x{%X}', ord $1/ger;
-	refused "the key [$label], which starts with a byte order mark", unreadable( $bad ), 'server', $bad, 1;
+my $marked = "\x{FEFF}k";
+refused 'a key that starts with a byte order mark', unreadable( $marked ), 'server', $marked, 1;
 
-	subtest "no set takes [$label]" => sub {
-		my $config = $class->read_string( "g=1\n" );
-		ok ! eval { $config->set( '.', $bad, 1 ); 1 }, 'the object';
-		ok ! eval { $config->section( '.' )->set( $bad, 1 ); 1 }, 'the global section';
-		is_deeply $config->as_hash, { '.' => { g => 1 } }, 'nothing changed';
-		};
-	}
+subtest 'no set takes a key that starts with a byte order mark' => sub {
+	my $config = $class->read_string( "g=1\n" );
+	ok ! eval { $config->set( '.', $marked, 1 ); 1 }, 'the object';
+	ok ! eval { $config->section( '.' )->set( $marked, 1 ); 1 }, 'the global section';
+	is_deeply $config->as_hash, { '.' => { g => 1 } }, 'nothing changed';
+	};
 
 subtest 'the bytes of a byte order mark are only characters' => sub {
 	my $config = $class->read_string( "g=1\n" );

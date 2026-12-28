@@ -245,37 +245,14 @@ subtest 'text from a UTF-8 handle goes to a path' => sub {
 		}
 	};
 
-subtest 'text from another encoding doesn\'t go to a path' => sub {
-	my $message = 'its text came from a handle with another encoding, so write to a filehandle with the same layer';
+subtest 'text read through another layer goes to a path as UTF-8' => sub {
+	my $source = make_file( "name = caf\xE9 \x80\n" );
+	my $config = $class->read_fh( open_source( '<:encoding(cp1252)', $source ) );
+	$config->write( $source );
 
-	foreach my $row (
-		[ 'cp1252',  "name = caf\xE9\n" ],
-		[ 'latin1',  "name = caf\xE9\n" ],
-		[ 'UTF-16',  "\xFE\xFF" . join( '', map "\0$_", split //, "name = caf\xE9\n" ) ],
-		) {
-		my( $encoding, $bytes ) = @$row;
-		my $config = $class->read_fh( open_source( "<:encoding($encoding)", make_file( $bytes ) ) );
-		my $path = make_file( "old\n" );
-
-		my $line = __LINE__ + 1;
-		ok ! eval { $config->write( $path ); 1 }, "$encoding: write to a path dies";
-		like $@, qr/\ACould not write '\Q$path\E': $message at \Q$0\E line $line\b/, 'the message says why';
-		is slurp( $path ), "old\n", 'the file keeps its old contents';
-
-		open my $out, ">:encoding($encoding)", $path or die "Could not open '$path': $!";
-		$config->write( $out );
-		close $out or die "Could not close '$path': $!";
-		is slurp( $path ), $bytes, 'a handle with the same layer works';
-
-		$config->set( '.', 'name', 'cafe' );
-		is written( $config ), "name = cafe\n",
-			'ASCII output can go to a path';
-		}
-
-	my $source = make_file( "name = caf\xE9\n" );
-	my $fh = open_source( '<:encoding(cp1252):bytes', $source );
-	my $config = $class->read_fh( $fh );
-	ok ! eval { $config->write( make_file( '' ) ); 1 }, 'even if the handle stopped decoding';
+	is slurp( $source ), "name = caf\xC3\xA9 \xE2\x82\xAC\n", 'the file is UTF-8';
+	is_deeply $class->read_file( $source )->as_hash, { '.' => { name => "caf\xE9 \x{20AC}" } },
+		'it reads back the same';
 	};
 
 subtest 'writes to each kind of handle' => sub {
@@ -330,16 +307,12 @@ subtest 'writes bytes to a tied handle' => sub {
 	};
 
 subtest 'a blank line after a byte order mark is enough' => sub {
-	foreach my $bom ( "\x{FEFF}" ) {
-		my $config = $class->read_string( "$bom\n" );
-		$config->set( 's', 'k', 1 );
-		open my $fh, '>:encoding(UTF-8)', \my $output or die "Could not open the string: $!";
-		$config->write( $fh );
-		close $fh;
-		my $expected = "$bom\n[s]\nk = 1\n";
-		utf8::encode( $expected );
-		is $output, $expected, 'one blank line';
-		}
+	my $config = $class->read_string( "\x{FEFF}\n" );
+	$config->set( 's', 'k', 1 );
+	open my $fh, '>:encoding(UTF-8)', \my $output or die "Could not open the string: $!";
+	$config->write( $fh );
+	close $fh;
+	is $output, "\xEF\xBB\xBF\n[s]\nk = 1\n", 'one blank line';
 	};
 
 subtest 'writes to a handle' => sub {

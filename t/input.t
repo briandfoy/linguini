@@ -315,6 +315,33 @@ subtest 'the old name is gone' => sub {
 	ok ! $class->can( 'read_handle' ), 'there is no read_handle';
 	};
 
+# a bad byte, which takes the newline after it, and a character cut off at
+# the end of the file
+subtest 'a layer that leaves malformed text' => sub {
+	local $SIG{__WARN__} = sub {};  # perl warns about the bytes too
+
+	foreach my $row ( [ 'a bad byte', "a = caf\xE9\nb = 2\nc = 3\n" ], [ 'a cut off character', "a = xy\xE2\x82" ] ) {
+		my( $label, $bytes ) = @$row;
+		my $fh = open_file( make_file( 'malformed.ini', $bytes ), '<:utf8' );
+		my $line = __LINE__ + 1;
+		ok ! eval { $class->read_fh( $fh ); 1 }, "read_fh dies for $label";
+		like $@, qr/\ACould not read the filehandle: it isn't UTF-8 at \Q$0\E line $line\b/, 'the message says so';
+		}
+	};
+
+subtest 'good text from every kind of layer' => sub {
+	my $text     = "a = \xE9 \x{20AC}\n" x 1000;
+	my $expected = { '.' => { a => "\xE9 \x{20AC}" } };
+
+	foreach my $layer ( 'utf8', 'encoding(UTF-8)', 'encoding(utf8)', 'encoding(UTF-16)', 'encoding(UTF-32LE)',
+			'encoding(cp1252)', 'encoding(iso-8859-15)', 'encoding(UTF-8):crlf' ) {
+		open my $out, ">:$layer", "$dir/layer.ini" or die "Could not open: $!";
+		print {$out} $text;
+		close $out or die "Could not close: $!";
+		is_deeply $class->read_fh( open_file( "$dir/layer.ini", "<:$layer" ) )->as_hash, $expected, $layer;
+		}
+	};
+
 subtest 'a tied handle gives bytes' => sub {
 	tie *TIED, 'TiedHandle', "a=\xC3\xA9\n";
 	is $class->read_fh( \*TIED )->global( 'a' ), "\xE9", 'they\'re decoded';
