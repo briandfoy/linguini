@@ -156,11 +156,15 @@ sub _merge( $data, $text ) {
 	return $output . join $eol, @sections;
 	}
 
-# true if the two have the same keys and strings, all the way down
+# true if the two have the same sections, keys, and strings
 sub _same( $got, $want ) {
-	return defined $got && $got eq $want unless ref $want;
-	return ref $got && keys %$got == keys %$want
-		&& ! grep ! _same( $got->{$_}, $want->{$_} ), keys %$want;
+	return if ! ref $got or keys %$got != keys %$want;
+	foreach my $name ( keys %$want ) {
+		my( $read, $data ) = ( $got->{$name}, $want->{$name} );
+		return if ! ref $read or keys %$read != keys %$data
+			or grep ref $data->{$_} || ! defined $read->{$_} || $read->{$_} ne $data->{$_}, keys %$data;
+		}
+	return 1;
 	}
 
 # Return the value as a string, or die if it wouldn't read back the same
