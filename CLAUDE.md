@@ -78,8 +78,9 @@ core modules. This file is not distributed.
 
 ## Settled decisions
 
-* It parses with a line loop. That's the plainest code, and line numbers
-  for errors come free. A single regex was a little faster.
+* `_parse` walks the text with `\G` and takes a whole line, or a run of
+  blank lines and comments, with each match. Splitting the text into lines
+  first was slower. It works out a line number only for an error.
 * Global keys are under `.`, the value of `GLOBAL`. `[.]` is refused, so
   nothing can collide with it.
 * `GLOBAL` is a sub with an empty prototype, so perl inlines it. The
@@ -91,8 +92,17 @@ core modules. This file is not distributed.
 * `write` keeps comments and order. All of that is in `_merge` in the
   writer, which is the only thing that uses `text`, so a writer of just
   the data could replace it.
-* `_merge` repeats `_parse`'s patterns, so that `_parse` doesn't have to
-  record positions and reading stays fast. Change them together.
+* `_merge` has its own pattern for keys and headers, so that `_parse`
+  doesn't have to record positions and reading stays fast. It has to agree
+  with `_parse`'s patterns, so change them together.
+* `_merge` searches a copy of the text in which each CR, and the space
+  before each comment that follows a value, is a newline. Every position in
+  the copy is the same as in the text.
+* `_merge` takes the text apart with `unpack`, because many `substr` calls
+  on long decoded text took time that grew with the square of its length.
+  `t/write.t` checks that.
+* `_same` is two loops, since the data always has two levels. Calling
+  itself for each value took almost twice as long.
 * The class methods' result is an object, so callers ask it for each part
   and don't depend on how it's stored.
 * `section` blesses the section's hash when it's called. Blessing each
