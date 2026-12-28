@@ -24,7 +24,8 @@ distributed.
 
 ## Tests
 
-* `prove -l t` runs the tests. So do `perl Makefile.PL` and `make test`.
+* `prove -l t` runs the tests. `perl Makefile.PL` followed by `make test`
+  runs them too.
 * With Test::Manifest installed, `make test` runs only the files listed
   in `t/test_manifest`, in that order. Add new test files there.
 

@@ -2,6 +2,7 @@ use v5.36;
 
 use Test::More;
 
+use File::Temp qw(tempfile);
 use Scalar::Util qw(blessed);
 
 use LinguINI;
@@ -14,6 +15,14 @@ my $text  = "name = app\n[server]\nport = 80\n[empty]\n";
 my $data  = { '.' => { name => 'app' }, server => { port => 80 }, empty => {} };
 
 package MySubclass { our @ISA = ('LinguINI') }
+
+sub make_file( $content ) {
+	my( $fh, $path ) = tempfile( UNLINK => 1 );
+	binmode $fh;
+	print {$fh} $content;
+	close $fh or die "Could not close '$path': $!";
+	return $path;
+	}
 
 subtest 'the global key' => sub {
 	is $class->GLOBAL, '.', 'GLOBAL is a period';
@@ -102,9 +111,31 @@ subtest 'keeps the text it read' => sub {
 	is $config->{text}, $original, 'the text is exactly what was read';
 	};
 
+subtest 'keeps the text it read from a file' => sub {
+	my $original = "\xEF\xBB\xBFa = 1 ; c\r\n# x\r\n[s]\r\n";
+	my $path = make_file( $original );
+
+	# on Windows, read_file's default layer turns CRLF into LF
+	my $from_file = $^O eq 'MSWin32' ? $original =~ s/\r\n/\n/gr : $original;
+	is $class->read_file( $path )->{text}, $from_file, 'read_file';
+
+	open my $fh, '<:raw', $path or die "Could not open '$path': $!";
+	is $class->read_handle( $fh )->{text}, $original, 'read_handle';
+	};
+
 subtest 'subclasses' => sub {
-	isa_ok +MySubclass->read_string( $text ), 'MySubclass';
-	is +MySubclass->read_string( $text )->get( 'server', 'port' ), 80, 'it gets values';
+	my $path = make_file( $text );
+	open my $fh, '<', $path or die "Could not open '$path': $!";
+
+	foreach my $row (
+		[ 'read_string', MySubclass->read_string( $text ) ],
+		[ 'read_file',   MySubclass->read_file( $path ) ],
+		[ 'read_handle', MySubclass->read_handle( $fh ) ],
+		) {
+		my( $method, $config ) = @$row;
+		isa_ok $config, 'MySubclass', "the object from $method";
+		is $config->get( 'server', 'port' ), 80, "the object from $method gets values";
+		}
 	};
 
 is_deeply \@warnings, [], 'there are no warnings';

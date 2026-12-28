@@ -189,7 +189,10 @@ sub _croak( $message ) {
 
 =head2 Getting values
 
-Getting something that isn't there returns C<undef>, and doesn't add it.
+Getting something that isn't there returns C<undef>, and doesn't add it,
+so C<< $config->get( 'nope', 'port' ) >> returns C<undef>. Since
+C<section> returns C<undef> for a section that isn't there,
+C<< $config->section( 'nope' )->get( 'port' ) >> dies.
 
 =over 4
 
@@ -229,7 +232,11 @@ such section. The section object has one method:
 
 Its C<get( $key )> returns the value, or C<undef>.
 
-C<section( LinguINI->GLOBAL )> is the global keys, and is C<undef> if
+If there's no section C<nope>, C<< $config->section( 'nope' )->get( 'port' ) >>
+dies, because C<section> returns C<undef>. To get C<undef> instead, use
+C<< $config->get( 'nope', 'port' ) >>.
+
+C<< section( LinguINI->GLOBAL ) >> is the global keys, and is C<undef> if
 there are none. A section with no keys still has an object.
 
 =cut
