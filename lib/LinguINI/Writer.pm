@@ -114,6 +114,8 @@ sub _merge( $data, $text ) {
 
 	my @sections;
 	foreach my $name ( sort keys %$data ) {
+		# with as many keys as the text has, none of them are new
+		next if $after{$name} and keys $found{$name}->%* == keys $data->{$name}->%*;
 		my $added = join '', map "$_ = $data->{$name}{$_}$eol",
 			grep ! exists $found{$name}{$_}, sort keys $data->{$name}->%*;
 		my $at = $after{$name} // ( $name eq LinguINI::GLOBAL ? 0 : undef );
