@@ -38,11 +38,19 @@ core modules. This file is not distributed.
   die.
 * The object is a hash with `data`, the hash of hashes, and `text`,
   exactly what was read, with its byte order mark, comments, and line
-  endings.
+  endings. From `read_handle` it also has `decoded`, which is true if the
+  handle's last layer is `utf8`.
+* `write` to a path dies for non-ASCII output from decoded text, so it
+  can't silently change a file's encoding. `utf8::is_utf8` can't be used
+  for this, since it shows how perl stores a string.
+* `_croak` localizes `$!`, because loading Carp changes it.
 * `set` checks a key and value by parsing the lines that would hold
-  them, so it always agrees with the parser.
+  them, so it always agrees with the parser. The key goes first, so both
+  `set`s refuse one that starts with a byte order mark.
 * `write` builds its whole output and checks that it parses to the data
   before it opens anything, so bad data can't damage a file.
+* `write` takes an object that overloads `""` as a path, unless it's an
+  open handle.
 * `write` with no changes gives exactly the text that was read.
   `read_file` uses `:raw`, and so does `write` to a path.
 * `set` and `write` leave the caller's `$@`, `$!`, `$/`, `$,`, and `$\`

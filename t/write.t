@@ -132,6 +132,111 @@ subtest 'two writes' => sub {
 	is written( $config ), "[s]\na=longer ; c\nb = 3\n\n[t]\nc = 4\n", 'the second write';
 	};
 
+subtest 'each write starts from the last one' => sub {
+	my $config = $class->read_string( "[s]\n" );
+	$config->set( 's', 'b', 1 );
+	is written( $config ), "[s]\nb = 1\n", 'the first write';
+	$config->set( 's', 'a', 2 );
+	is written( $config ), "[s]\nb = 1\na = 2\n", 'the new key follows the earlier one';
+	};
+
+subtest 'keeps a file\'s permissions' => sub {
+	plan skip_all => 'needs Unix permissions' if $^O eq 'MSWin32';
+	my $path = make_file( "a=1\n" );
+	chmod 0640, $path or die "Could not change '$path': $!";
+	my $config = $class->read_file( $path );
+	$config->set( '.', 'a', 2 );
+	$config->write( $path );
+	is +( stat $path )[2] & 07777, 0640, 'the mode is the same';
+	};
+
+subtest 'writes through a symlink' => sub {
+	plan skip_all => 'needs symlinks' unless eval { symlink '', ''; 1 };
+	my $path = make_file( "a=1\n" );
+	my $link = "$dir/link.ini";
+	symlink $path, $link or plan skip_all => "could not make a symlink: $!";
+	my $config = $class->read_file( $link );
+	$config->set( '.', 'a', 2 );
+	$config->write( $link );
+	ok -l $link, 'it is still a symlink';
+	is slurp( $path ), "a=2\n", 'the target has the new text';
+	};
+
+package ArrayPath { use overload '""' => sub( $self, @ ) { $self->[0] }, fallback => 1; }
+package ScalarPath { use overload '""' => sub( $self, @ ) { $$self }, fallback => 1; }
+
+subtest 'writes to a path object' => sub {
+	my $config = $class->read_string( "a=1\n" );
+
+	foreach my $row ( [ 'ArrayPath', sub( $path ) { [ $path ] } ], [ 'ScalarPath', sub( $path ) { \$path } ] ) {
+		my( $name, $make ) = @$row;
+		my $path = "$dir/$name.ini";
+		$config->write( bless $make->( $path ), $name );
+		is slurp( $path ), "a=1\n", $name;
+		}
+
+	my $temp = File::Temp->new( DIR => $dir );
+	$config->write( $temp );
+	close $temp or die "Could not close: $!";
+	is slurp( "$temp" ), "a=1\n", 'a File::Temp object is a handle';
+	};
+
+subtest 'decoded text' => sub {
+	my $bytes = "name = caf\xC3\xA9\n";
+	my $source = make_file( $bytes );
+	my $message = 'its text was decoded, so write to a filehandle with an encoding layer';
+
+	my $handle = sub( $layer ) {
+		open my $fh, $layer, $source or die "Could not open '$source': $!";
+		return $fh;
+		};
+
+	foreach my $row (
+		[ ':encoding(UTF-8)',   sub { $handle->( '<:encoding(UTF-8)' ) } ],
+		[ ':utf8',              sub { $handle->( '<:utf8' ) } ],
+		[ ':encoding and crlf', sub { $handle->( '<:encoding(UTF-8):crlf' ) } ],
+		[ 'an IO reference',    sub { *{ $handle->( '<:utf8' ) }{IO} } ],
+		[ 'an IO::File object', sub { IO::File->new( $source, '<:utf8' ) } ],
+		[ 'a glob',             sub { open DECODED_GLOB, '<:utf8', $source or die; *DECODED_GLOB } ],
+		[ 'an in-memory handle', sub { open my $fh, '<:encoding(UTF-8)', \$bytes or die; $fh } ],
+		) {
+		my( $label, $open ) = @$row;
+		my $config = $class->read_handle( $open->() );
+		my $path = make_file( "old\n" );
+
+		my $line = __LINE__ + 1;
+		ok ! eval { $config->write( $path ); 1 }, "$label: write to a path dies";
+		like $@, qr/\ACould not write '\Q$path\E': $message at \Q$0\E line $line\b/, 'the message says why';
+		is slurp( $path ), "old\n", 'the file keeps its old contents';
+
+		open my $out, '>:encoding(UTF-8)', $path or die "Could not open '$path': $!";
+		$config->write( $out );
+		close $out or die "Could not close '$path': $!";
+		is slurp( $path ), $bytes, 'a handle works';
+		}
+
+	my $config = $class->read_handle( $handle->( '<:encoding(UTF-8)' ) );
+	$config->set( '.', 'name', 'cafe' );
+	is written( $config ), "name = cafe\n", 'ASCII output can go to a path';
+
+	foreach my $layer ( '<', '<:raw', '<:crlf', '<:utf8:bytes' ) {
+		is written( $class->read_handle( $handle->( $layer ) ) ), $bytes, "$layer doesn't decode";
+		}
+	};
+
+subtest 'a blank line after a byte order mark is enough' => sub {
+	foreach my $bom ( "\xEF\xBB\xBF", "\x{FEFF}" ) {
+		my $config = $class->read_string( "$bom\n" );
+		$config->set( 's', 'k', 1 );
+		open my $fh, '>:encoding(UTF-8)', \my $output or die "Could not open the string: $!";
+		$config->write( $fh );
+		close $fh;
+		my $expected = "$bom\n[s]\nk = 1\n";
+		utf8::encode( $expected );
+		is $output, $expected, 'one blank line';
+		}
+	};
+
 subtest 'writes to a handle' => sub {
 	my $config = $class->read_string( "a=1\n" );
 	my $path = "$dir/handle.out";

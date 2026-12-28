@@ -126,6 +126,11 @@ all of its text then. Your own setting of C<$/> doesn't matter.
 
 Line numbers in errors count from where the reading started.
 
+If the handle has a layer that decodes, such as C<:utf8> or
+C<:encoding(UTF-8)>, the object remembers that, and C<write> won't put
+non-ASCII text from it in a file by name. See L</DECODING TEXT>. A tied
+handle doesn't show whether it decodes.
+
 It dies if C<$fh> isn't an open filehandle (a file name isn't one), or
 if reading fails. The message has the system's reason. If a read fails
 partway, it dies, and never parses just the part it got.
@@ -137,6 +142,13 @@ sub read_handle( $class, $fh = undef ) {
 	require Scalar::Util;
 	_croak( 'Not an open filehandle' ) unless defined Scalar::Util::openhandle( $fh );
 
+	# a layer that decodes puts utf8 last. Through a glob, since perl v5.36
+	# finds no layers for an IO reference.
+	local *HANDLE;
+	*HANDLE = $fh;
+	my @layers = PerlIO::get_layers( *HANDLE );
+	my $decoded = @layers && $layers[-1] eq 'utf8';
+
 	local $/;
 	$! = 0;
 	my $text = readline $fh;
@@ -144,7 +156,7 @@ sub read_handle( $class, $fh = undef ) {
 	_croak( "Could not read the filehandle: $error" ) if $error and ( ! defined $text or $fh->error > 0 );
 
 	$text //= '';
-	return bless { data => _parse( $text, 'the filehandle' ), text => $text }, $class;
+	return bless { data => _parse( $text, 'the filehandle' ), text => $text, decoded => $decoded }, $class;
 	}
 
 =item read_string( $text )
@@ -187,6 +199,7 @@ sub _parse( $text, $source ) {
 	}
 
 sub _croak( $message ) {
+	local $!;  # loading Carp changes it
 	require Carp;
 	Carp::croak( $message );
 	}
@@ -235,7 +248,8 @@ character
 
 =item *
 
-a key that's empty, has C<=>, or starts with C<;>, C<#>, or C<[>
+a key that's empty, has C<=>, or starts with C<;>, C<#>, C<[>, or a byte
+order mark
 
 =item *
 
@@ -274,6 +288,10 @@ C<$fh>:
 	$config->write( 'app.ini' );
 	$config->write( \*STDOUT );
 
+A path can also be an object that stringifies to one, such as a
+L<Path::Tiny> or L<Mojo::File> object. An object that's also an open
+filehandle, such as one from L<File::Temp>, is used as a filehandle.
+
 It keeps the text that was read, including its comments, blank lines,
 order, spacing, line endings, and byte order mark. With no changes, you
 get exactly that text. Otherwise:
@@ -308,9 +326,16 @@ would join a blank line's LF, the new line ends in CRLF.
 
 =back
 
-A path is written as bytes. It dies if the text has characters that
-don't fit in a byte. To write decoded text, open the file with an
-encoding layer and pass the handle. See L</DECODING TEXT>.
+A path is written as bytes, so the text and the values must be bytes. It
+dies if the text has characters that don't fit in a byte. It also dies
+if C<read_handle> read decoded text and the output has a character that
+isn't ASCII, since writing it as bytes would change the file's encoding.
+To write decoded text, open the file with an encoding layer and pass the
+handle.
+
+LinguINI can't tell whether the string you gave C<read_string> was
+decoded, or the text from a tied handle, or a value you gave C<set>. If
+you write to a path, make sure they're bytes. See L</DECODING TEXT>.
 
 A handle is written at its current position and is left open. Since
 LinguINI doesn't close it, check C<close> yourself to know that the text
@@ -500,6 +525,12 @@ to C<read_handle>:
 	open my $fh, '<:encoding(UTF-8)', 'app.ini'
 		or die "Could not open app.ini: $!";
 	my $config = LinguINI->read_handle( $fh );
+
+If you write to a path, the text and the values must be bytes. After
+C<read_handle> decodes, C<write> dies rather than write non-ASCII text to
+a path. It can't do that for text that you decoded yourself and gave to
+C<read_string>, or for decoded values that you give to C<set> after
+C<read_file>.
 
 To write decoded text, open the file for writing with the same layer and
 pass that handle to C<write>. Read the file first, since opening it for

@@ -35,9 +35,10 @@ sub _set( $self, $section, $key, $value ) {
 	return;
 	}
 
-# a section object doesn't know its name, so check with any name
+# a section object doesn't know its name, and the key is checked the same
+# way in any section
 sub _set_in_section( $self, $key, $value ) {
-	my $string = _checked( 'any', $key, $value );
+	my $string = _checked( LinguINI::GLOBAL, $key, $value );
 	$self->{$key} = $string;
 	return;
 	}
@@ -47,10 +48,14 @@ sub _write( $self, $target ) {
 	local( $!, $@, $\ );
 
 	# a glob such as *STDOUT isn't a reference
-	my $handle = ref $target || ref \$target eq 'GLOB';
-	require Scalar::Util if $handle;
+	my $reference = ref $target || ref \$target eq 'GLOB';
+	require Scalar::Util if $reference;
+	my $handle = $reference && defined Scalar::Util::openhandle( $target );
+	# an object such as a path object is a path. If it overloads anything,
+	# overload.pm is already loaded.
 	LinguINI::_croak( 'Not an open filehandle' )
-		if $handle and ! defined Scalar::Util::openhandle( $target );
+		if $reference and ! $handle
+		and ! ( ref $target and $INC{'overload.pm'} and overload::Method( $target, '""' ) );
 	my $name = $handle ? 'the filehandle' : "'$target'";
 
 	my $output = _merge( $self->{data}, $self->{text} );
@@ -60,11 +65,14 @@ sub _write( $self, $target ) {
 		};
 	LinguINI::_croak( "Could not write $name: it would not read back the same" )
 		unless _same( $read, $self->{data} );
+	LinguINI::_croak( "Could not write $name: its text was decoded, so write to a filehandle with an encoding layer" )
+		if ! $handle and $self->{decoded} and $output =~ /[^\x00-\x7F]/;
 	LinguINI::_croak( "Could not write $name: it has wide characters" )
 		if ! $handle and $output =~ /[^\x00-\xFF]/;
 
 	my $fh = $handle ? $target : undef;
-	$handle or open $fh, '>:raw', $target or LinguINI::_croak( "Could not open $name: $!" );
+	# as a string, since open treats some references as in-memory files
+	$handle or open $fh, '>:raw', "$target" or LinguINI::_croak( "Could not open $name: $!" );
 	print {$fh} $output and ( $handle or close $fh )
 		or LinguINI::_croak( "Could not write $name: $!" );
 
@@ -125,7 +133,7 @@ sub _merge( $data, $text ) {
 	# new sections go after a blank line, unless there's nothing before them
 	$output .= $eol if $output ne $bom and $output !~ /[\r\n]\z/;
 	$output .= $eol eq "\n" && $output =~ /\r\z/ ? "\r\n" : $eol
-		if $output ne $bom and $output !~ /(?:\A|(?>\r\n?|\n))[ \t]*(?>\r\n?|\n)\z/;
+		if $output ne $bom and $output !~ /(?:\A\Q$bom\E|(?>\r\n?|\n))[ \t]*(?>\r\n?|\n)\z/;
 
 	return $output . join $eol, @sections;
 	}
@@ -146,14 +154,17 @@ sub _checked( $section, $key, $value ) {
 	my $string = "$value";
 	my $header = $section eq LinguINI::GLOBAL ? '' : "[$section]\n";
 
+	# the key goes first, where the parser would take a byte order mark from
+	# it, and the header after it
 	local $@;
 	my $read = eval {
 		local $SIG{__DIE__};  # the caller's hook is for the real error
-		LinguINI::_parse( "$header$key = $string\n", 'set' );
+		LinguINI::_parse( "$key = $string\n$header", 'set' );
 		};
-	my $got = $read->{$section}{$key};
+	my $got = $read->{+LinguINI::GLOBAL}{$key};
 	LinguINI::_croak( "Could not set '$key': it would not read back the same" )
-		if ref $section or ref $key or ! defined $got or $got ne $string;
+		if ref $section or ref $key or ! defined $got or $got ne $string
+		or $header ne '' && ! $read->{$section};
 
 	return $string;
 	}

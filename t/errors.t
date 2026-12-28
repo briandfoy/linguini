@@ -2,6 +2,8 @@ use v5.36;
 
 use Test::More;
 
+use File::Temp qw(tempfile);
+
 use LinguINI;
 
 my $class = 'LinguINI';
@@ -52,6 +54,42 @@ subtest 'undecoded UTF-16' => sub {
 subtest 'a UTF-16 mark with no NUL' => sub {
 	is_deeply $class->read_string( "\xFF\xFE=1\n" )->as_hash, { '.' => { "\xFF\xFE" => 1 } },
 		'the bytes are a key';
+	};
+
+# Test::More loads Carp, so these need their own processes
+subtest 'dying leaves $! alone before Carp is loaded' => sub {
+	my $lib = $INC{'LinguINI.pm'} =~ s/LinguINI\.pm\z//r;
+
+	my @rows = (
+		[ 'set',                   q($config->set( 's', 'a', "x\n" )),                 'Could not set' ],
+		[ 'a section\'s set',      q($config->section( 's' )->set( 'a', "x\n" )),      'Could not set' ],
+		[ 'an undefined value',    q($config->set( 's', 'a', undef )),                 'No value for' ],
+		[ 'write with no name',    q($config->write( '' )),                            'No file name' ],
+		[ 'write with a reference', q($config->write( [] )),                           'Not an open filehandle' ],
+		[ 'read_file',             q(LinguINI->read_file( '' )),                       'No file name' ],
+		[ 'read_string',           q(LinguINI->read_string( undef )),                  'No text to parse' ],
+		[ 'a syntax error',        q(LinguINI->read_string( 'abc' )),                  'Syntax error' ],
+		);
+
+	foreach my $row ( @rows ) {
+		my( $label, $call, $message ) = @$row;
+		my( $fh, $script ) = tempfile( UNLINK => 1 );
+		print {$fh} <<~"PERL";
+			use v5.36;
+			use LinguINI;
+			my \$config = LinguINI->read_string( "[s]\\na=1\\n" );
+			my \$before = exists \$INC{'Carp.pm'} ? 'loaded' : 'not loaded';
+			\$! = 1;
+			my \$lived = eval { $call; 1 };
+			my \$after = \$! + 0;
+			print join '|', \$before, \$after, \$@;
+			PERL
+		close $fh or die "Could not close '$script': $!";
+
+		open my $out, '-|', $^X, "-I$lib", $script or die "Could not run perl: $!";
+		like scalar readline( $out ), qr/\Anot loaded\|1\|\Q$message\E/, $label;
+		ok close $out, 'the process worked';
+		}
 	};
 
 done_testing();
