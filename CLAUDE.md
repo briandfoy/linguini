@@ -1,8 +1,8 @@
 # LinguINI
 
-A lean INI file reader for Perl. It reads INI text into an object that
-gets each part, and uses only core modules. This file is not
-distributed.
+A lean INI file reader and writer for Perl. It reads INI text into an
+object that gets and sets each part and writes it back, and uses only
+core modules. This file is not distributed.
 
 ## Layout
 
@@ -37,6 +37,14 @@ distributed.
 * The object is a hash with `data`, the hash of hashes, and `text`,
   exactly what was read, with its byte order mark, comments, and line
   endings.
+* `set` checks a key and value by parsing the lines that would hold
+  them, so it always agrees with the parser.
+* `write` builds its whole output and checks that it parses to the data
+  before it opens anything, so bad data can't damage a file.
+* `write` with no changes gives exactly the text that was read.
+  `read_file` uses `:raw`, and so does `write` to a path.
+* `set` and `write` leave the caller's `$@`, `$!`, `$/`, `$,`, and `$\`
+  unchanged.
 * Getting something that isn't there returns `undef`, and never dies or
   creates it. It doesn't warn either, except for an undefined name, which
   does warn, since that's a mistake in the caller's code.
@@ -50,7 +58,8 @@ distributed.
   undecoded UTF-16.
 * A long, strange line must not make parsing slow. `t/long_lines.t`
   checks that.
-* The module doesn't change the caller's `$!`, `$/`, or string.
+* The module doesn't change the caller's `$!`, `$@` (unless it dies),
+  `$/`, or string.
 
 ## Settled decisions
 
@@ -60,6 +69,11 @@ distributed.
   nothing can collide with it.
 * `GLOBAL` is a sub with an empty prototype, so perl inlines it. The
   `constant` module would load other modules.
+* `write` keeps comments and order. All of that is in `_merge`, which is
+  the only thing that uses `text`, so a writer of just the data could
+  replace it.
+* `_merge` repeats `_parse`'s patterns, so that `_parse` doesn't have to
+  record positions and reading stays fast. Change them together.
 * The class methods' result is an object, so callers ask it for each part
   and don't depend on how it's stored.
 * `section` blesses the section's hash when it's called. Blessing each

@@ -115,9 +115,7 @@ subtest 'keeps the text it read from a file' => sub {
 	my $original = "\xEF\xBB\xBFa = 1 ; c\r\n# x\r\n[s]\r\n";
 	my $path = make_file( $original );
 
-	# on Windows, read_file's default layer turns CRLF into LF
-	my $from_file = $^O eq 'MSWin32' ? $original =~ s/\r\n/\n/gr : $original;
-	is $class->read_file( $path )->{text}, $from_file, 'read_file';
+	is $class->read_file( $path )->{text}, $original, 'read_file';
 
 	open my $fh, '<:raw', $path or die "Could not open '$path': $!";
 	is $class->read_handle( $fh )->{text}, $original, 'read_handle';

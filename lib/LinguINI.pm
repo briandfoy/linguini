@@ -9,7 +9,7 @@ sub GLOBAL :prototype() { '.' }
 
 =head1 NAME
 
-LinguINI - A lean INI file reader
+LinguINI - A lean INI file reader and writer
 
 =head1 SYNOPSIS
 
@@ -26,6 +26,10 @@ LinguINI - A lean INI file reader
 	my $same = $config->section( 'server' )->get( 'port' );
 
 	my $hash = $config->as_hash;           # a plain hash of hashes
+
+	$config->set( 'server', 'port', 8080 );
+	$config->section( 'server' )->set( 'host', 'example.com' );
+	$config->write( 'app.ini' );           # comments and order stay
 
 =head1 DESCRIPTION
 
@@ -58,9 +62,11 @@ The C<as_hash> method gives you the same data as a plain hash of hashes:
 
 The C<.> entry is there only if the file has global keys.
 
-LinguINI only reads. It has no options, and it doesn't write files,
-keep the order of sections or keys, interpolate values, include other
-files, read here-documents, continue lines, or give values types.
+You can change the object with C<set> and save it with C<write>, which
+keeps the file's comments and order. LinguINI has no options, and it
+doesn't delete keys or sections, list them in the file's order,
+interpolate values, include other files, read here-documents, continue
+lines, or give values types.
 
 =head1 METHODS
 
@@ -98,7 +104,7 @@ sub read_file( $class, $path = undef ) {
 	_croak( 'No file name' ) unless defined $path and length $path;
 
 	local $!;
-	open my $fh, '<', $path or _croak( "Could not open '$path': $!" );
+	open my $fh, '<:raw', $path or _croak( "Could not open '$path': $!" );
 
 	local $/;
 	$! = 0;
@@ -127,7 +133,7 @@ partway, it dies, and never parses just the part it got.
 =cut
 
 sub read_handle( $class, $fh = undef ) {
-	local $!;
+	local( $!, $@ );
 	require Scalar::Util;
 	_croak( 'Not an open filehandle' ) unless defined Scalar::Util::openhandle( $fh );
 
@@ -180,6 +186,89 @@ sub _parse( $text, $source ) {
 	return \%config;
 	}
 
+# Make the text that write writes: the text that was read, with only
+# what's needed to give it the data
+sub _merge( $data, $text ) {
+	my $bom = $text =~ s/\A(\xEF\xBB\xBF|\x{FEFF})// ? $1 : '';
+	my( $eol ) = $text =~ /(\r\n?|\n)/;
+	$eol //= "\n";
+
+	# the first element is the byte order mark, and the rest are lines with
+	# their endings
+	my @lines = ( $bom, $text =~ /[^\r\n]*(?:\r\n?|\n)|[^\r\n]+/g );
+
+	# where each key's value is, and the line to add new keys after. These
+	# patterns have to agree with the ones in _parse.
+	my( %found, %after );
+	my $section = GLOBAL;
+	foreach my $i ( 1 .. $#lines ) {
+		my $line = $lines[$i] =~ s/[\r\n]+\z//r;
+		$line =~ s/[ \t][;#](?:[ \t].*)?\z//;
+
+		$found{$section}{$1} = [ $section, $1, $i, $-[2], $+[2], $2 ], $after{$section} = $i, next
+			if $line =~ /^[ \t]*([^= \t;#\[](?:[^=]*[^= \t])?)[ \t]*=[ \t]*(.*[^ \t]|)/;
+		$after{$section = $1} = $i
+			if $line =~ /^[ \t]*\[[ \t]*([^\]]*[^\] \t])/;
+		}
+
+	foreach my $value ( map values %$_, values %found ) {
+		my( $name, $key, $i, $start, $end, $old ) = @$value;
+		my $new = $data->{$name}{$key};
+		next if $new eq $old;
+		$new = " $new" if $old eq '' and substr( $lines[$i], 0, $start ) =~ /[ \t]=\z/;
+		substr $lines[$i], $start, $end - $start, $new;
+		}
+
+	my @sections;
+	foreach my $name ( sort keys %$data ) {
+		my $added = join '', map "$_ = $data->{$name}{$_}$eol",
+			grep ! exists $found{$name}{$_}, sort keys $data->{$name}->%*;
+		my $i = $after{$name} // ( $name eq GLOBAL ? 0 : undef );
+		push( @sections, "[$name]$eol$added" ), next unless defined $i;
+		next if $added eq '';
+
+		$lines[$i] .= $eol if $i and $lines[$i] !~ /[\r\n]\z/;
+		# a CR here and a blank LF line after it would become one CRLF
+		$added .= "\n" if $eol eq "\r" and ( $lines[ $i + 1 ] // '' ) =~ /\A\n/;
+		$lines[$i] .= $added;
+		}
+
+	my $output = join '', @lines;
+	return $output unless @sections;
+
+	# new sections go after a blank line, unless there's nothing before them
+	$output .= $eol if $output ne $bom and $output !~ /[\r\n]\z/;
+	$output .= $eol eq "\n" && $output =~ /\r\z/ ? "\r\n" : $eol
+		if $output ne $bom and $output !~ /(?:\A|(?>\r\n?|\n))[ \t]*(?>\r\n?|\n)\z/;
+
+	return $output . join $eol, @sections;
+	}
+
+# true if the two have the same keys and strings, all the way down
+sub _same( $got, $want ) {
+	return defined $got && $got eq $want unless ref $want;
+	return ref $got && keys %$got == keys %$want
+		&& ! grep ! _same( $got->{$_}, $want->{$_} ), keys %$want;
+	}
+
+# Return the value as a string, or die if it wouldn't read back the same
+sub _checked( $section, $key, $value ) {
+	$_ //= '' foreach $section, $key;
+	_croak( "No value for '$key'" ) unless defined $value;
+	_croak( "Could not set '$key': the value is a reference" ) if ref $value;
+
+	my $string = "$value";
+	my $header = $section eq GLOBAL ? '' : "[$section]\n";
+
+	local $@;
+	my $read = eval { _parse( "$header$key = $string\n", 'set' ) };
+	my $got = $read->{$section}{$key};
+	_croak( "Could not set '$key': it would not read back the same" )
+		if ref $section or ref $key or ! defined $got or $got ne $string;
+
+	return $string;
+	}
+
 sub _croak( $message ) {
 	require Carp;
 	Carp::croak( $message );
@@ -187,10 +276,169 @@ sub _croak( $message ) {
 
 =back
 
+=head2 Setting and writing
+
+=over 4
+
+=item set( $section, $key, $value )
+
+Changes the value of C<$key> in C<$section>, or creates the key, and the
+section too if it isn't there. Use C<GLOBAL> as the section for a global
+key:
+
+	$config->set( 'server', 'port', 8080 );
+	$config->set( LinguINI->GLOBAL, 'name', 'app' );
+
+A section object has a C<set> too:
+
+	$config->section( 'server' )->set( 'port', 8080 );
+
+The value is stored as a string. Nothing changes in the file until you
+call C<write>.
+
+It dies, and changes nothing, rather than take anything that wouldn't
+read back the same, such as:
+
+=over 4
+
+=item *
+
+a value, key, or section name with a newline, carriage return, or NUL,
+or with a space or tab at either end
+
+=item *
+
+a value or key with S<C< ; >> or S<C< # >> in it, or that ends with
+S<C< ;>> or S<C< #>>
+
+=item *
+
+a value that starts with C<;> or C<#> and then a space, or is only that
+character
+
+=item *
+
+a key that's empty, has C<=>, or starts with C<;>, C<#>, or C<[>
+
+=item *
+
+a section name that's empty, has C<]>, or has a comment such as
+S<C< ; >> in it
+
+=back
+
+It also dies if the value is undefined or is a reference, and if the
+key or section name is a reference.
+
+=cut
+
+sub set( $self, $section = undef, $key = undef, $value = undef ) {
+	my $string = _checked( $section, $key, $value );
+	$self->{data}{$section}{$key} = $string;
+	return;
+	}
+
+# a section object doesn't know its name, so check with any name
+sub LinguINI::Section::set( $self, $key = undef, $value = undef ) {
+	my $string = _checked( 'any', $key, $value );
+	$self->{$key} = $string;
+	return;
+	}
+
+=item write( $path ), write( $fh )
+
+Writes the object to the file at C<$path>, or to the open filehandle
+C<$fh>:
+
+	$config->write( 'app.ini' );
+	$config->write( \*STDOUT );
+
+It keeps the text that was read, including its comments, blank lines,
+order, spacing, line endings, and byte order mark. With no changes, you
+get exactly that text. Otherwise:
+
+=over 4
+
+=item *
+
+A changed value replaces only the value on its line, so a comment after
+it stays. If the key is repeated, the last one changes.
+
+=item *
+
+A new key goes on its own line after the last key in its section, or
+after the header if there are none. If the section is repeated, that's
+the last one.
+
+=item *
+
+A new global key goes after the last global key, or at the start of the
+file if there are none.
+
+=item *
+
+A new section goes at the end, after a blank line.
+
+=item *
+
+New keys and sections are added in sorted order, as C<key = value>, with
+the file's first line ending, or a newline if it has none. Where a CR
+would join a blank line's LF, the new line ends in CRLF.
+
+=back
+
+A path is written as bytes. It dies if the text has characters that
+don't fit in a byte. To write decoded text, open the file with an
+encoding layer and pass the handle. See L</DECODING TEXT>.
+
+A handle is written at its current position and is left open. Since
+LinguINI doesn't close it, check C<close> yourself to know that the text
+got to the file.
+
+Before it opens a file, C<write> checks that its text reads back as the
+object's data, so a problem with the data doesn't damage the file.
+It writes over the file in place, though, so an error while writing, such
+as a full disk, can leave part of a file.
+
+It dies if there's no file name, if C<$fh> isn't an open filehandle, or
+if it can't open, write, or close the file. The message has the system's
+reason.
+
+=cut
+
+sub write( $self, $target = undef ) {
+	_croak( 'No file name' ) unless defined $target and length $target;
+	local( $!, $@, $\ );
+
+	# a glob such as *STDOUT isn't a reference
+	my $handle = ref $target || ref \$target eq 'GLOB';
+	require Scalar::Util if $handle;
+	_croak( 'Not an open filehandle' )
+		if $handle and ! defined Scalar::Util::openhandle( $target );
+	my $name = $handle ? 'the filehandle' : "'$target'";
+
+	my $output = _merge( $self->{data}, $self->{text} );
+	my $read = eval { _parse( $output, 'the output' ) };
+	_croak( "Could not write $name: it would not read back the same" )
+		unless _same( $read, $self->{data} );
+	_croak( "Could not write $name: it has wide characters" )
+		if ! $handle and $output =~ /[^\x00-\xFF]/;
+
+	my $fh = $handle ? $target : undef;
+	$handle or open $fh, '>:raw', $target or _croak( "Could not open $name: $!" );
+	print {$fh} $output and ( $handle or close $fh )
+		or _croak( "Could not write $name: $!" );
+
+	$self->{text} = $output;
+	return;
+	}
+
+=back
+
 =head2 Getting values
 
-Getting something that isn't there returns C<undef>, and doesn't add it,
-so C<< $config->get( 'nope', 'port' ) >> returns C<undef>. Since
+Getting something that isn't there returns C<undef> and doesn't add it.
+For example, C<< $config->get( 'nope', 'port' ) >> returns C<undef>. Since
 C<section> returns C<undef> for a section that isn't there,
 C<< $config->section( 'nope' )->get( 'port' ) >> dies.
 
@@ -226,11 +474,14 @@ sub global( $self, $key ) {
 =item section( $name )
 
 Returns an object for the section C<$name>, or C<undef> if there's no
-such section. The section object has one method:
+such section. The section object has two methods:
 
 	my $port = $config->section( 'server' )->get( 'port' );
+	$config->section( 'server' )->set( 'port', 8080 );
 
-Its C<get( $key )> returns the value, or C<undef>.
+Its C<get( $key )> returns the value, or C<undef>. Its
+C<set( $key, $value )> is the same as C<set> on the config object, for
+this section.
 
 If there's no section C<nope>, C<< $config->section( 'nope' )->get( 'port' ) >>
 dies, because C<section> returns C<undef>. To get C<undef> instead, use
@@ -347,6 +598,15 @@ to C<read_handle>:
 		or die "Could not open app.ini: $!";
 	my $config = LinguINI->read_handle( $fh );
 
+To write decoded text, open the file for writing with the same layer and
+pass that handle to C<write>. Read the file first, since opening it for
+writing empties it:
+
+	open my $out, '>:encoding(UTF-8)', 'app.ini'
+		or die "Could not open app.ini: $!";
+	$config->write( $out );
+	close $out or die "Could not close app.ini: $!";
+
 The layer, not LinguINI, deals with bytes that aren't valid for the
 encoding. C<:encoding(UTF-8)> warns about such a byte and puts an escape
 such as C<\xE9> in the text in its place.
@@ -380,7 +640,8 @@ C<read_file> takes the place of C<read>, and has no encoding argument.
 
 =item *
 
-It doesn't write files.
+C<write> keeps the file's comments, order, and spacing. You change values
+with C<set>, and it has no way to delete them.
 
 =item *
 

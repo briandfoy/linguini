@@ -1,0 +1,365 @@
+use v5.36;
+
+use Test::More;
+
+use File::Temp qw(tempdir);
+use IO::File;
+use Time::HiRes qw(time);
+
+use LinguINI;
+
+my @warnings;
+local $SIG{__WARN__} = sub { push @warnings, @_ };
+
+my $class = 'LinguINI';
+my $dir   = tempdir( CLEANUP => 1 );
+my $count = 0;
+
+sub make_file( $content ) {
+	my $path = "$dir/" . $count++ . '.ini';
+	open my $fh, '>:raw', $path or die "Could not create '$path': $!";
+	print {$fh} $content;
+	close $fh or die "Could not close '$path': $!";
+	return $path;
+	}
+
+sub slurp( $path ) {
+	open my $fh, '<:raw', $path or die "Could not open '$path': $!";
+	local $/;
+	return scalar readline $fh;
+	}
+
+# write to a new path and return what's there
+sub written( $config ) {
+	my $path = "$dir/" . $count++ . '.out';
+	$config->write( $path );
+	return slurp( $path );
+	}
+
+subtest 'no changes gives the same bytes' => sub {
+	my @table = (
+		[ 'comments and odd spacing', "; c\n\n  a  =  1   ; c\n\t[ s ]\t# h\n\tk=\n\n# end\n\n" ],
+		[ 'repeated keys and sections', "a=1\na=2\n[s]\nb=1\n[t]\n[s]\nb=2\n" ],
+		[ 'CRLF',                     "a = 1\r\n[s]\r\nb = 2\r\n" ],
+		[ 'CR',                       "a = 1\r[s]\rb = 2\r" ],
+		[ 'mixed line endings',       "a = 1\r\n[s]\nb = 2\r\r\nc=3\n\r" ],
+		[ 'a byte order mark',        "\xEF\xBB\xBFa=1\n" ],
+		[ 'only a byte order mark',   "\xEF\xBB\xBF" ],
+		[ 'no final line ending',     "[s]\na=1" ],
+		[ 'no text',                  '' ],
+		[ 'only blank lines',         "\n\n  \n" ],
+		);
+
+	foreach my $row ( @table ) {
+		my( $label, $text ) = @$row;
+		is written( $class->read_file( make_file( $text ) ) ), $text, $label;
+		}
+	};
+
+# label, text, the set calls, the output
+my @table = (
+	[ 'a changed value', "[s]\n  a  =  1  \nb=2\n", [ [ 's', 'a', 'x y' ] ], "[s]\n  a  =  x y  \nb=2\n" ],
+	[ 'a value before a comment', "a = 1\t ; c ; d\n", [ [ '.', 'a', 'new' ] ], "a = new\t ; c ; d\n" ],
+	[ 'a set to the same value', "a =1 # c\nb =\n", [ [ '.', 'a', '1' ], [ '.', 'b', '' ] ], "a =1 # c\nb =\n" ],
+	[ 'a value after an unspaced =', "a =1\n", [ [ '.', 'a', '2' ] ], "a =2\n" ],
+	[ 'the last repeated key', "a=1\na=2\n", [ [ '.', 'a', '3' ] ], "a=1\na=3\n" ],
+	[ 'the last key in a repeated section', "[s]\na=1\n[t]\n[s]\na=2\n", [ [ 's', 'a', '3' ] ],
+		"[s]\na=1\n[t]\n[s]\na=3\n" ],
+	[ 'a key only in the first of a repeated section', "[s]\na=1\n[s]\nb=2\n", [ [ 's', 'a', '3' ] ],
+		"[s]\na=3\n[s]\nb=2\n" ],
+	[ 'a new key', "[s]\na=1\n\n; about t\n[t]\n", [ [ 's', 'b', '2' ] ], "[s]\na=1\nb = 2\n\n; about t\n[t]\n" ],
+	[ 'new keys in sorted order', "[s]\nz=1\n", [ [ 's', 'b', '2' ], [ 's', 'a', '3' ] ],
+		"[s]\nz=1\na = 3\nb = 2\n" ],
+	[ 'a new key after only a header', "[s] ; h\n; c\n", [ [ 's', 'a', '1' ] ], "[s] ; h\na = 1\n; c\n" ],
+	[ 'a new key in a repeated section', "[s]\na=1\n[t]\n[s]\n; c\n", [ [ 's', 'b', '2' ] ],
+		"[s]\na=1\n[t]\n[s]\nb = 2\n; c\n" ],
+	[ 'a new global key', "; top\ng=1\n# c\n[s]\n", [ [ '.', 'h', '2' ] ], "; top\ng=1\nh = 2\n# c\n[s]\n" ],
+	[ 'the first global key', "; top\n[s]\n", [ [ '.', 'b', '2' ], [ '.', 'a', '1' ] ], "a = 1\nb = 2\n; top\n[s]\n" ],
+	[ 'the first global key after a byte order mark', "\xEF\xBB\xBF[s]\n", [ [ '.', 'a', '1' ] ],
+		"\xEF\xBB\xBFa = 1\n[s]\n" ],
+	[ 'a global key in an empty file', '', [ [ '.', 'a', '1' ] ], "a = 1\n" ],
+	[ 'new sections', "a=1\n", [ [ 'z', 'k', '1' ], [ 'b', 'd', '2' ], [ 'b', 'c', '3' ] ],
+		"a=1\n\n[b]\nc = 3\nd = 2\n\n[z]\nk = 1\n" ],
+	[ 'a new section after a blank line', "a=1\n\n", [ [ 's', 'k', '1' ] ], "a=1\n\n[s]\nk = 1\n" ],
+	[ 'a new section in an empty file', '', [ [ 's', 'k', '1' ] ], "[s]\nk = 1\n" ],
+	[ 'a new section after only a byte order mark', "\xEF\xBB\xBF", [ [ 's', 'k', '1' ] ], "\xEF\xBB\xBF[s]\nk = 1\n" ],
+	[ 'a new section after one blank line', "\n", [ [ 's', 'k', '1' ] ], "\n[s]\nk = 1\n" ],
+	[ 'global keys and a section in an empty file', '', [ [ 's', 'k', '1' ], [ '.', 'g', '2' ] ],
+		"g = 2\n\n[s]\nk = 1\n" ],
+	[ 'CRLF for new lines', "[s]\r\na=1\r\n", [ [ 's', 'b', '2' ], [ 't', 'c', '3' ] ],
+		"[s]\r\na=1\r\nb = 2\r\n\r\n[t]\r\nc = 3\r\n" ],
+	[ 'CR for new lines', "[s]\ra=1\r", [ [ 's', 'b', '2' ], [ 't', 'c', '3' ] ],
+		"[s]\ra=1\rb = 2\r\r[t]\rc = 3\r" ],
+	[ 'the first line ending for new lines', "[s]\r\na=1\n", [ [ 's', 'b', '2' ] ], "[s]\r\na=1\nb = 2\r\n" ],
+	[ 'a new key when the last line has no ending', "[s]\r\na=1", [ [ 's', 'b', '2' ] ], "[s]\r\na=1\r\nb = 2\r\n" ],
+	[ 'a new section when the last line has no ending', "a=1", [ [ 's', 'b', '2' ] ], "a=1\n\n[s]\nb = 2\n" ],
+	[ 'a new section after spaces with no ending', "a=1\n  ", [ [ 's', 'b', '2' ] ], "a=1\n  \n[s]\nb = 2\n" ],
+	[ 'a new key when there is no line ending', '[s]', [ [ 's', 'b', '2' ] ], "[s]\nb = 2\n" ],
+	[ 'a CR before a bare LF line', "[s]\ra=1\n\n[t]\n", [ [ 's', 'b', '2' ] ], "[s]\ra=1\nb = 2\r\n\n[t]\n" ],
+	[ 'a new section after a CR with LF lines', "a=1\nb=2\r", [ [ 's', 'k', '1' ] ], "a=1\nb=2\r\r\n[s]\nk = 1\n" ],
+	[ 'a value that was empty', "a =\nb=\nc =   \nd = ; c\ne =\t# c\nf= ; c\ng = ;\n",
+		[ map [ '.', $_, 'v' ], qw(a b c d e f g) ],
+		"a = v\nb=v\nc =   v\nd = v ; c\ne = v\t# c\nf=v ; c\ng = v ;\n" ],
+	[ 'a value that becomes empty', "a = 1\nb = 2 ; c\nc=3 # d\n", [ map [ '.', $_, '' ], qw(a b c) ],
+		"a = \nb =  ; c\nc= # d\n" ],
+	[ 'an empty new value', "[s]\n", [ [ 's', 'a', '' ] ], "[s]\na = \n" ],
+	[ 'a value with a marker', "a=1\n", [ [ '.', 'a', '#fff' ] ], "a=#fff\n" ],
+	[ 'a header with a marker', "[a ;] ; c\nk=1\n", [ [ 'a ;', 'j', '2' ] ], "[a ;] ; c\nk=1\nj = 2\n" ],
+	);
+
+foreach my $row ( @table ) {
+	my( $label, $text, $sets, $expected ) = @$row;
+
+	subtest $label => sub {
+		my $config = $class->read_string( $text );
+		$config->set( @$_ ) foreach @$sets;
+		my $data = $config->as_hash;
+		my $output = written( $config );
+		is $output, $expected, 'the output is right';
+		is_deeply $class->read_string( $output )->as_hash, $data, 'it reads back the same';
+		};
+	}
+
+subtest 'two writes' => sub {
+	my $config = $class->read_string( "[s]\na=1 ; c\n" );
+
+	$config->set( 's', 'a', 'longer' );
+	$config->set( 's', 'b', '2' );
+	is written( $config ), "[s]\na=longer ; c\nb = 2\n", 'the first write';
+
+	$config->set( 's', 'b', '3' );
+	$config->set( 't', 'c', '4' );
+	is written( $config ), "[s]\na=longer ; c\nb = 3\n\n[t]\nc = 4\n", 'the second write';
+	};
+
+subtest 'writes to a handle' => sub {
+	my $config = $class->read_string( "a=1\n" );
+	my $path = "$dir/handle.out";
+	open my $fh, '>:raw', $path or die "Could not open '$path': $!";
+	print {$fh} "; before\n";
+	$config->write( $fh );
+	print {$fh} "; after\n";
+	ok close $fh, 'the handle stays open';
+	is slurp( $path ), "; before\na=1\n; after\n", 'it writes at the current position';
+
+	my $object = IO::File->new( "$dir/object.out", 'w' ) or die "Could not open: $!";
+	$config->write( $object );
+	$object->close;
+	is slurp( "$dir/object.out" ), "a=1\n", 'an IO::File object';
+
+	my $memory = '';
+	open GLOB_HANDLE, '>', \$memory or die "Could not open the string: $!";
+	$config->write( *GLOB_HANDLE );
+	close GLOB_HANDLE;
+	is $memory, "a=1\n", 'a glob';
+	};
+
+subtest 'writes decoded text to a handle' => sub {
+	my $path = make_file( "\xEF\xBB\xBF; \xE2\x98\xBA\n\xC3\xA9 = \xC3\xA9 ; c\n" );
+	open my $in, '<:encoding(UTF-8)', $path or die "Could not open '$path': $!";
+	my $config = $class->read_handle( $in );
+	$config->set( '.', "\xE9", "\x{263A}" );
+
+	open my $out, '>:encoding(UTF-8)', "$dir/decoded.out" or die "Could not open: $!";
+	$config->write( $out );
+	ok close $out, 'the handle stays open';
+	is slurp( "$dir/decoded.out" ), "\xEF\xBB\xBF; \xE2\x98\xBA\n\xC3\xA9 = \xE2\x98\xBA ; c\n",
+		'the bytes are right';
+	};
+
+subtest 'writes characters that fit in a byte' => sub {
+	my $text = "a=\xE9\n";
+	utf8::upgrade( $text );
+	is written( $class->read_string( $text ) ), "a=\xE9\n", 'each is one byte';
+	};
+
+subtest 'returns nothing' => sub {
+	my $config = $class->read_string( "a=1\n" );
+	is_deeply [ $config->write( "$dir/nothing.out" ) ], [], 'write';
+	};
+
+subtest 'no file name' => sub {
+	my $config = $class->read_string( "a=1\n" );
+
+	foreach my $row ( [ 'undef', undef ], [ 'an empty string', '' ] ) {
+		my( $label, $path ) = @$row;
+		my $line = __LINE__ + 1;
+		ok ! eval { $config->write( $path ); 1 }, "write dies for $label";
+		like $@, qr/\ANo file name at \Q$0\E line $line\b/, 'the message says there is no name';
+		}
+
+	my $line = __LINE__ + 1;
+	ok ! eval { $config->write; 1 }, 'write dies with no argument';
+	like $@, qr/\ANo file name at \Q$0\E line $line\b/, 'the message says there is no name';
+	};
+
+subtest 'not an open filehandle' => sub {
+	my $config = $class->read_string( "a=1\n" );
+	open my $closed, '<', $0 or die "Could not open '$0': $!";
+	close $closed;
+	open CLOSED_GLOB, '<', $0 or die "Could not open '$0': $!";
+	close CLOSED_GLOB;
+	my $string = '';
+
+	foreach my $row (
+		[ 'a closed handle', $closed ], [ 'a closed glob', *CLOSED_GLOB ],
+		[ 'a string reference', \$string ], [ 'an array reference', [] ],
+		) {
+		my( $label, $target ) = @$row;
+		my $line = __LINE__ + 1;
+		ok ! eval { $config->write( $target ); 1 }, "write dies for $label";
+		like $@, qr/\ANot an open filehandle at \Q$0\E line $line\b/, 'the message says so';
+		}
+	};
+
+subtest 'can\'t open' => sub {
+	my $config = $class->read_string( "a=1\n" );
+	my $reason = do { local $!; open my $fh, '>', $dir; "$!" };
+	my $line = __LINE__ + 1;
+	ok ! eval { $config->write( $dir ); 1 }, 'write dies for a directory';
+	like $@, qr/\ACould not open '\Q$dir\E': \Q$reason\E at \Q$0\E line $line\b/, 'the message says why';
+	};
+
+subtest 'can\'t print' => sub {
+	my $config = $class->read_string( "a=1\n" );
+	open my $fh, '<', $0 or die "Could not open '$0': $!";
+
+	local $SIG{__WARN__} = sub {};  # perl warns about the read-only handle
+	my $line = __LINE__ + 1;
+	ok ! eval { $config->write( $fh ); 1 }, 'write dies';
+	like $@, qr/\ACould not write the filehandle: .+ at \Q$0\E line $line\b/, 'the message says why';
+	};
+
+subtest 'can\'t close' => sub {
+	plan skip_all => 'needs /dev/full' unless -c '/dev/full';
+	my $config = $class->read_string( "a=1\n" );
+	my $line = __LINE__ + 1;
+	ok ! eval { $config->write( '/dev/full' ); 1 }, 'write dies';
+	like $@, qr/\ACould not write '\/dev\/full': .+ at \Q$0\E line $line\b/, 'the message says why';
+	};
+
+subtest 'wide characters to a path' => sub {
+	my $path = make_file( "old\n" );
+	my $config = $class->read_string( "a=1\n" );
+	$config->set( '.', 'a', "\x{263A}" );
+
+	my $line = __LINE__ + 1;
+	ok ! eval { $config->write( $path ); 1 }, 'write dies';
+	like $@, qr/\ACould not write '\Q$path\E': it has wide characters at \Q$0\E line $line\b/,
+		'the message says why';
+	is slurp( $path ), "old\n", 'the file keeps its old contents';
+	};
+
+subtest 'data that would not read back' => sub {
+	my $path = make_file( "old\n" );
+
+	# changing a section object's hash isn't supported, but it gets past set
+	foreach my $row (
+		[ 'a newline that adds a key',   sub( $s ) { $s->{a} = "1\nb = 2" } ],
+		[ 'a newline that adds a section', sub( $s ) { $s->{a} = "1\n[t]" } ],
+		[ 'a comment in a value',        sub( $s ) { $s->{a} = '1 ; c' } ],
+		[ 'a deleted key',               sub( $s ) { delete $s->{a} } ],
+		) {
+		my( $label, $change ) = @$row;
+		my $config = $class->read_string( "[s]\na=1\n" );
+		$change->( $config->section( 's' ) );
+		local $SIG{__WARN__} = sub {};  # a deleted key has no value to compare
+
+		my $line = __LINE__ + 1;
+		ok ! eval { $config->write( $path ); 1 }, "write dies for $label";
+		like $@, qr/\ACould not write '\Q$path\E': it would not read back the same at \Q$0\E line $line\b/,
+			'the message says why';
+		is slurp( $path ), "old\n", 'the file keeps its old contents';
+		}
+	};
+
+subtest 'leaves the caller\'s variables alone' => sub {
+	my $config = $class->read_string( "a=1\n[s]\n" );
+	$config->set( 's', 'b', 2 );
+	my $path = "$dir/variables.out";
+	open my $fh, '>:raw', "$dir/variables_handle.out" or die "Could not open: $!";
+
+	{
+	local $/ = \1;
+	local $, = ',';
+	local $\ = '!';
+
+	$@ = "keep\n";
+	$! = 1;
+	$config->write( $path );
+	$config->write( $fh );
+	my @after = ( $@, $! + 0, ${$/}, $,, $\ );
+	is_deeply \@after, [ "keep\n", 1, 1, ',', '!' ], 'nothing changed';
+
+	$! = 1;
+	my $lived = eval { $config->write( $dir ); 1 };
+	my $after = $! + 0;
+	is $after, 1, 'after write dies';
+	}
+
+	close $fh;
+	is slurp( $path ), "a=1\n[s]\nb = 2\n", 'they don\'t change the output';
+	is slurp( "$dir/variables_handle.out" ), "a=1\n[s]\nb = 2\n", 'nor the output to a handle';
+	};
+
+subtest 'reading a handle leaves $@ alone' => sub {
+	open my $fh, '<', make_file( "a=1\n" ) or die "Could not open: $!";
+	$@ = "keep\n";
+	$class->read_handle( $fh );
+	is $@, "keep\n", '$@ is unchanged';
+	};
+
+subtest 'every kind of syntax' => sub {
+	my @texts = (
+		"a=1\n[s]\nb=2\n", "[s]\nb=2\n", "a=1\n[_]\na=2\n", "  [ s t ] \t\n\t a b \t=  c d \t\n", "a=1\xA0\n",
+		"a=\nb = \n", "[0]\n0=0\n", "a=b=c\n", "; x=1\n  # y=2 ; z\na=1\n", "[s] ; c\n[t];c\n[u] # c\n",
+		"a=1 ; c\nb=2\t#\tc\nc=3 ;\nd = ; c\n", "a = #fff\nb=http://h/#f\nc=x;y\nd=1 ;c\ne=; x\n",
+		qq(a="x\\n"\n), "a[]=1\n", "a=1\na=2\n", "[s]\na=1\n[t]\n[s]\nb=2\n", "[s]\na=1\nA=2\n[S]\n",
+		"[s]\r\na=1\nb=2\r\r\nc=3", "\xEF\xBB\xBF[s]\na=1\n", "\x{FEFF}a=\x{263A}\n", "[.a]\n[a.]\n[..]\n",
+		'', "\n \t\n\n",
+		);
+
+	foreach my $text ( @texts ) {
+		my $config = $class->read_string( $text );
+		my $data = $config->as_hash;
+		foreach my $name ( sort keys %$data ) {
+			$config->set( $name, $_, 'changed' ) foreach sort keys $data->{$name}->%*;
+			$config->set( $name, 'added', 'new' );
+			}
+		$config->set( '.', 'global', 'g' );
+		$config->set( 'another', 'key', '' );
+
+		open my $fh, '>', \my $output or die "Could not open the string: $!";
+		binmode $fh, ':encoding(UTF-8)' if $text =~ /[^\x00-\xFF]/;
+		$config->write( $fh );
+		close $fh;
+		utf8::decode( $output ) if $text =~ /[^\x00-\xFF]/;
+
+		is_deeply $class->read_string( $output )->as_hash, $config->as_hash,
+			'it reads back the same: ' . $text =~ s/([^ -~])/sprintf '\\x{%X}', ord $1/ger;
+		}
+	};
+
+subtest 'long lines' => sub {
+	my $n = 50_000;
+
+	foreach my $row (
+		[ 'spaces before a value', 'a=' . ' ' x $n . 'b' ],
+		[ 'spaces after a value',  'a=b' . ' ' x $n ],
+		[ 'many comment markers',  'a=b' . ' ;x' x $n ],
+		[ 'spaces in a header',    '[' . ' ' x $n . 'a' . ' ' x $n . ']' ],
+		[ 'a name with spaces',    '[' . 'a ' x $n . 'a]' ],
+		[ 'many sections',         join '', map "[$_]\n", 1 .. $n ],
+		) {
+		my( $label, $text ) = @$row;
+		my $config = $class->read_string( $text );
+		$config->set( "new $_", 'a', 1 ) foreach 1 .. 100;
+		my $start = time;
+		written( $config );
+		cmp_ok time - $start, '<', 2, "writing $label finishes quickly";
+		}
+	};
+
+is_deeply \@warnings, [], 'there are no warnings';
+
+done_testing();
