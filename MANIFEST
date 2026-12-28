@@ -1,0 +1,19 @@
+Changes
+INSTALL.SKIP
+LICENSE
+MANIFEST			This list of files
+MANIFEST.SKIP
+Makefile.PL
+README.pod
+SECURITY.md
+examples/placeholder.pl
+lib/LinguINI.pm
+t/errors.t
+t/input.t
+t/load.t
+t/long_lines.t
+t/pod.t
+t/pod_coverage.t
+t/syntax.t
+t/test_manifest
+xt/changes.t

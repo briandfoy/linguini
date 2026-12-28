@@ -9,6 +9,75 @@ our $VERSION = '0.001_01';
 
 LinguINI - A lean INI file reader
 
+=head1 SYNOPSIS
+
+	use LinguINI;
+
+	my $config = LinguINI->read_file( 'app.ini' );
+
+	# or from a string, or from an open filehandle
+	my $from_string = LinguINI->read_string( $text );
+	my $from_handle = LinguINI->read_handle( $fh );
+
+	my $name = $config->{''}{name};        # global key
+	my $port = $config->{server}{port};
+
+=head1 DESCRIPTION
+
+LinguINI reads INI files. It's meant to be small and fast, and it uses
+only modules that come with Perl. It needs Perl v5.36 or later.
+
+A file like this:
+
+	name = example
+
+	[server]
+	port = 8080
+
+gives you a plain hash of hashes:
+
+	{
+	''     => { name => 'example' },
+	server => { port => '8080' },
+	}
+
+Keys that come before any section are global. They're under the empty
+string, which no section can use as its name. That entry is there only
+if the file has global keys.
+
+LinguINI only reads. It has no options, and it doesn't write files,
+keep the order of sections or keys, interpolate values, include other
+files, read here-documents, continue lines, or give values types.
+
+=head1 METHODS
+
+All three are class methods. Each one returns a plain, unblessed hash
+of hashes, so a value is at C<< $config->{$section}{$key} >>. Input with
+no sections or keys gives an empty hash.
+
+They never guess. They die on the first line they can't parse, with the
+line number, the source, and the text of that line, and the message
+points at your line that called the method:
+
+	Syntax error at line 12 of app.ini: 'abc' at script.pl line 8.
+
+The source is the file name, C<the filehandle>, or C<the string>. The
+quoted text is the line after LinguINI has removed any comment.
+
+They also die for text with a NUL character anywhere in it, since that
+is probably UTF-16 that nobody has decoded. See L</DECODING TEXT>.
+
+=over 4
+
+=item read_file( $path )
+
+Reads the file at C<$path> and returns its hash. The values are bytes,
+just as they are in the file.
+
+It dies if there's no file name (C<$path> is undefined or empty), or if
+it can't open or read the file. The message has the system's reason. If
+a read fails partway, it dies, and never parses just the part it got.
+
 =cut
 
 sub read_file( $class, $path = undef ) {
@@ -26,6 +95,22 @@ sub read_file( $class, $path = undef ) {
 	return _parse( $text // '', $path );
 	}
 
+=item read_handle( $fh )
+
+Reads from the current position of C<$fh> to the end, returns the hash,
+and leaves the handle open. It takes any open filehandle, including an
+L<IO::File> object, a glob such as C<*STDIN>, and a tied handle. A tied
+handle gets one C<READLINE> call with C<$/> undefined, and has to return
+all of its text then. Your own setting of C<$/> doesn't matter.
+
+Line numbers in errors count from where the reading started.
+
+It dies if C<$fh> isn't an open filehandle (a file name isn't one), or
+if reading fails. The message has the system's reason. If a read fails
+partway, it dies, and never parses just the part it got.
+
+=cut
+
 sub read_handle( $class, $fh = undef ) {
 	local $!;
 	require Scalar::Util;
@@ -39,6 +124,14 @@ sub read_handle( $class, $fh = undef ) {
 
 	return _parse( $text // '', 'the filehandle' );
 	}
+
+=item read_string( $text )
+
+Parses C<$text> and returns its hash. Your string doesn't change.
+
+It dies if C<$text> is undefined.
+
+=cut
 
 sub read_string( $class, $text = undef ) {
 	_croak( 'No text to parse' ) unless defined $text;
@@ -75,6 +168,138 @@ sub _croak( $message ) {
 	require Carp;
 	Carp::croak( $message );
 	}
+
+=back
+
+=head1 SYNTAX
+
+	Input                        Result
+	---------------------------  ------------------------------------------
+	key = value                  split at the first "="
+	key =                        the value is an empty string
+	[name]                       starts a section, which exists even with
+	                             no keys
+	[name] ; comment             the comment is ignored, and "#" works too
+	; comment    # comment       ignored, with or without leading space
+	key = a ; comment            the value is "a", and "#" works too
+	key = ; comment              the value is an empty string
+	key = #fff                   the value is "#fff"
+	key = a;b    key = a ;b      the values are "a;b" and "a ;b"
+	key = "a\n"                  quotes and backslashes are kept as they are
+	key[] = a                    the key is "key[]"
+	a repeated key               the last one wins
+	a repeated section           the keys are merged
+	key (with no "=")            error
+	= value                      error
+	[]    [name    [a]b]         error
+	[name] text                  error
+
+=over 4
+
+=item *
+
+After a value, C<;> or C<#> starts a comment only with a space or tab
+before it, and a space, a tab, or the end of the line after it. That
+keeps colors such as C<#fff> and URLs such as C<http://h/#frag> whole.
+
+=item *
+
+There's no way to escape a comment, so a value can't contain S<C< ; >>
+or S<C< # >>. Neither can a key or a section name: C<[a ; b]> is an
+error.
+
+=item *
+
+After a section header, a comment needs no space around its C<;> or
+C<#>.
+
+=item *
+
+Spaces and tabs around section names, keys, and values are trimmed.
+Other whitespace, such as a no-break space, stays.
+
+=item *
+
+Lines can end in LF, CRLF, or CR, even mixed in one file.
+
+=item *
+
+A UTF-8 byte order mark at the start is ignored, decoded or not.
+
+=item *
+
+Section names and keys are case-sensitive.
+
+=back
+
+=head1 DECODING TEXT
+
+There's no encoding option. C<read_file> gives you bytes. To get
+decoded text, open the file with an encoding layer and pass the handle
+to C<read_handle>:
+
+	open my $fh, '<:encoding(UTF-8)', 'app.ini'
+		or die "Could not open app.ini: $!";
+	my $config = LinguINI->read_handle( $fh );
+
+The layer, not LinguINI, deals with bytes that aren't valid for the
+encoding. C<:encoding(UTF-8)> warns about such a byte and puts an escape
+such as C<\xE9> in the text in its place.
+
+A UTF-16 file has to be decoded this way too. Use C<:encoding(UTF-16)>
+if the file starts with a byte order mark.
+
+=head1 DIFFERENCES FROM CONFIG::TINY
+
+LinguINI isn't a drop-in replacement for L<Config::Tiny>:
+
+=over 4
+
+=item *
+
+Global keys are under C<''>, not C<_>. A C<[_]> section is an ordinary
+section.
+
+=item *
+
+It dies on errors instead of returning C<undef> and setting C<errstr>.
+
+=item *
+
+It returns a plain hash instead of an object.
+
+=item *
+
+C<read_file> takes the place of C<read>, and has no encoding argument.
+
+=item *
+
+It doesn't write files.
+
+=item *
+
+C<key[]> is an ordinary key, not an array.
+
+=item *
+
+A C<#> after a value can start a comment: C<key = a # b> gives C<a>. A
+C<;> or C<#> at the end of a value, after a space, is a comment too.
+
+=item *
+
+A comment after a section header can start with C<#>. A header such as
+C<[a]b]> is an error.
+
+=item *
+
+It ignores a byte order mark, trims only spaces and tabs, and dies for
+a NUL character.
+
+=back
+
+=head1 SEE ALSO
+
+L<Config::Tiny>, L<Config::IniFiles>, L<Config::INI>
 
 =head1 SOURCE AVAILABILITY
 

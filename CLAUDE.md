@@ -1,0 +1,67 @@
+# LinguINI
+
+A lean INI file reader for Perl. It reads INI text into a plain hash of
+hashes and uses only core modules. This file is not distributed.
+
+## Layout
+
+* `lib/LinguINI.pm` is the whole module, with its docs. `$VERSION` lives
+  here.
+* `Makefile.PL` is a modulino. Run it to build, or `require` it and call
+  `arguments` to get the `WriteMakefile` data.
+* `t/` holds the tests, and `xt/` holds author tests.
+* `MANIFEST` lists the files in the distribution. Add new files to it.
+* `Changes` is the change log. It's written at release time.
+
+## Perl and prerequisites
+
+* The minimum perl is v5.36 (`MIN_PERL_VERSION` in `Makefile.PL`).
+* The only runtime prerequisites are Carp and Scalar::Util, which come with
+  Perl. The module loads each one only when it needs it.
+* Don't add anything that isn't in core, and nothing that involves Moose
+  or Moo.
+
+## Tests
+
+* `prove -l t` runs the tests. So do `perl Makefile.PL` and `make test`.
+* With Test::Manifest installed, `make test` runs only the files listed
+  in `t/test_manifest`, in that order. Add new test files there.
+
+## Behavior to preserve
+
+* The three class methods, `read_file`, `read_string`, and
+  `read_handle`, return a plain, unblessed hash of hashes, or die.
+* Every input gives the right answer or a clear error, never a silent
+  guess.
+* A read that fails partway dies with the system's error. The module
+  never parses part of a file. A good read can leave `$!` set, so data
+  is refused only when the handle also reports an error.
+* Text with a NUL character anywhere dies, because it's probably
+  undecoded UTF-16.
+* A long, strange line must not make parsing slow. `t/long_lines.t`
+  checks that.
+* The module doesn't change the caller's `$!`, `$/`, or string.
+
+## Settled decisions
+
+* It parses with a line loop. That's the plainest code, and line numbers
+  for errors come free. A single regex was a little faster.
+* Global keys are under the empty string. No section can have that name,
+  so nothing can collide with it.
+* There are no options, not even for the encoding. Callers decode by
+  opening the file with a layer and using `read_handle`.
+* The module starts with `use v5.36` instead of `use strict` and
+  `use warnings`. It turns both on without loading either file, which
+  keeps startup fast.
+* The module uses neither `use warnings` nor `no warnings`. Both load
+  warnings.pm, which slows startup.
+* Avoid creating scopes in the module, because entering a scope costs
+  time. Flattening the loop's if/elsif chain made typical files 3 to 5%
+  faster to parse, and files that are half section headers about 1.5%
+  slower.
+* Only spaces and tabs are trimmed. Under `use v5.36`, `\s` also matches
+  characters such as `\xA0` and `\x85`, which can be bytes in the middle
+  of a UTF-8 character in undecoded text.
+* After a value, `;` or `#` starts a comment only with a space or tab
+  before it, and a space, a tab, or the end of the line after it. That
+  keeps colors such as `#fff` and URLs such as `http://h/#frag` whole.
