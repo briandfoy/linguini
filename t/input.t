@@ -36,6 +36,15 @@ sub make_pipe( $content ) {
 	return ( $reader, $writer );
 	}
 
+# a handle with no file, whose good read leaves $! set
+package TiedHandle {
+	sub TIEHANDLE( $class, $text ) { return bless \$text, $class }
+	sub READLINE( $self ) {
+		-e '/no/such/file';
+		return $$self;
+		}
+	}
+
 subtest 'reads a file' => sub {
 	my $path = make_file( 'plain.ini', "a=1\r\n[s]\r\nb=2\r\n" );
 	is_deeply $class->read_file( $path ), { '' => { a => 1 }, s => { b => 2 } },
@@ -122,6 +131,21 @@ subtest 'leaves the caller\'s $! alone' => sub {
 	$! = 1;
 	$class->read_handle( $fh );
 	is $! + 0, 1, 'after read_handle';
+
+	# $! + 0 is read at once, since the test functions can change $!
+	$! = 1;
+	my $lived = eval { $class->read_file( "$dir/missing.ini" ); 1 };
+	my $after = $! + 0;
+	ok ! $lived, 'read_file dies';
+	is $after, 1, 'after read_file dies';
+
+	my $write_only = open_file( $path, '>>' );
+	$! = 1;
+	$lived = eval { $class->read_handle( $write_only ); 1 };
+	$after = $! + 0;
+	close $write_only;  # fails after the bad read, and would warn if left to perl
+	ok ! $lived, 'read_handle dies';
+	is $after, 1, 'after read_handle dies';
 	};
 
 subtest 'names the file in errors' => sub {
@@ -157,7 +181,6 @@ subtest 'can\'t read' => sub {
 
 	my $path = make_file( 'write_only.ini', '' );
 	my $fh   = open_file( $path, '>>' );
-	local $SIG{__WARN__} = sub {};  # perl warns about reading this handle
 	$line = __LINE__ + 1;
 	ok ! eval { $class->read_handle( $fh ); 1 }, 'read_handle dies for a write-only handle';
 	like $@, qr/\ACould not read the filehandle: .+ at \Q$0\E line $line\b/,
@@ -211,6 +234,14 @@ subtest 'reads a whole pipe' => sub {
 	close $writer;
 	is_deeply $class->read_handle( $reader ), { '' => { a => 1, b => 2 } },
 		'the config is right';
+	};
+
+subtest 'reads a tied handle that leaves $! set' => sub {
+	tie *TIED, 'TiedHandle', "a=1\n";
+	my $config = eval { $class->read_handle( \*TIED ) };
+	is $@, '', 'read_handle lives';
+	is_deeply $config, { '' => { a => 1 } }, 'the config is right';
+	untie *TIED;
 	};
 
 subtest 'no file name' => sub {

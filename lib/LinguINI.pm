@@ -21,7 +21,7 @@ sub read_file( $class, $path = undef ) {
 	$! = 0;
 	my $text = readline $fh;
 	my $error = $!;
-	_croak( "Could not read '$path': $error" ) if $error and ( ! defined $text or $fh->error );
+	_croak( "Could not read '$path': $error" ) if $error and ( ! defined $text or $fh->error > 0 );
 
 	return _parse( $text // '', $path );
 	}
@@ -35,7 +35,7 @@ sub read_handle( $class, $fh = undef ) {
 	$! = 0;
 	my $text = readline $fh;
 	my $error = $!;
-	_croak( "Could not read the filehandle: $error" ) if $error and ( ! defined $text or $fh->error );
+	_croak( "Could not read the filehandle: $error" ) if $error and ( ! defined $text or $fh->error > 0 );
 
 	return _parse( $text // '', 'the filehandle' );
 	}
