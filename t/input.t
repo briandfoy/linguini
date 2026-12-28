@@ -2,6 +2,7 @@ use v5.36;
 
 use Test::More;
 
+use Errno qw(EAGAIN);
 use File::Temp qw(tempdir);
 use IO::File;
 
@@ -25,6 +26,14 @@ sub make_file( $name, $content ) {
 sub open_file( $path, $mode = '<' ) {
 	open my $fh, $mode, $path or die "Could not open '$path': $!";
 	return $fh;
+	}
+
+# a pipe that doesn't block, so reading past what's in it fails
+sub make_pipe( $content ) {
+	pipe my $reader, my $writer or die "Could not make a pipe: $!";
+	$reader->blocking( 0 );
+	syswrite $writer, $content;
+	return ( $reader, $writer );
 	}
 
 subtest 'reads a file' => sub {
@@ -154,6 +163,54 @@ subtest 'can\'t read' => sub {
 	like $@, qr/\ACould not read the filehandle: .+ at \Q$0\E line $line\b/,
 		'the message names the handle and the caller';
 	close $fh;  # fails after the bad read, and would warn if left to perl
+	};
+
+subtest 'a read that fails part way' => sub {
+	plan skip_all => 'needs a non-blocking pipe' if $^O eq 'MSWin32';
+
+	my $reason = do { local $! = EAGAIN; "$!" };
+
+	my @rows = (
+		[ 'bytes',        "a=1\nb=", ':raw' ],
+		[ 'decoded text', "a=1\nb=", ':encoding(UTF-8)' ],
+		[ 'no data',      '',        ':raw' ],
+		);
+
+	foreach my $row ( @rows ) {
+		my( $label, $content, $layer ) = @$row;
+		my( $reader, $writer ) = make_pipe( $content );
+		binmode $reader, $layer;
+
+		my $line = __LINE__ + 1;
+		ok ! eval { $class->read_handle( $reader ); 1 }, "read_handle dies with $label";
+		like $@, qr/\ACould not read the filehandle: \Q$reason\E at \Q$0\E line $line\b/,
+			'the message says why';
+		}
+
+	my( $reader, $writer ) = make_pipe( "a=1\nb=" );
+	my $line = __LINE__ + 1;
+	ok ! eval { $class->read_handle( *$reader ); 1 }, 'read_handle dies for a glob';
+	like $@, qr/\ACould not read the filehandle: \Q$reason\E at \Q$0\E line $line\b/,
+		'the message says why';
+
+	SKIP: {
+		# elsewhere, opening this path may give a handle that blocks
+		skip '/dev/fd shares the non-blocking mode only on darwin', 2 unless $^O eq 'darwin';
+
+		my( $reader, $writer ) = make_pipe( "a=1\nb=" );
+		my $path = '/dev/fd/' . fileno $reader;
+		my $line = __LINE__ + 1;
+		ok ! eval { $class->read_file( $path ); 1 }, 'read_file dies';
+		like $@, qr/\ACould not read '\Q$path\E': \Q$reason\E at \Q$0\E line $line\b/,
+			'the message names the path';
+		}
+	};
+
+subtest 'reads a whole pipe' => sub {
+	my( $reader, $writer ) = make_pipe( "a=1\nb=2\n" );
+	close $writer;
+	is_deeply $class->read_handle( $reader ), { '' => { a => 1, b => 2 } },
+		'the config is right';
 	};
 
 subtest 'no file name' => sub {
