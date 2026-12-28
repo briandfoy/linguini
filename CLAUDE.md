@@ -41,13 +41,23 @@ core modules. This file is not distributed.
 * The three class methods, `read_file`, `read_string`, and
   `read_fh`, return an object of the class they're called on, or
   die.
-* The object is a hash with `data`, the hash of hashes, and `text`,
-  exactly what was read, with its byte order mark, comments, and line
-  endings. From `read_fh` it also has `decoded`, which is true if the
-  handle's last layer is `utf8`.
-* `write` to a path dies for non-ASCII output from decoded text, so it
-  can't silently change a file's encoding. `utf8::is_utf8` can't be used
-  for this, since it shows how perl stores a string.
+* Every section name, key, and value that the module returns is a decoded
+  string. A file has to be UTF-8, and `set` takes decoded strings.
+* A handle whose last layer is `utf8` gives characters, which are used as
+  they are. Any other handle, a tied one included, gives bytes, which
+  have to be UTF-8. `read_string` takes characters.
+* The object is a hash with `data`, the hash of hashes, and `text`, the
+  decoded text that was read, with its byte order mark, comments, and
+  line endings. From `read_fh` it also has `other_encoding`, which is
+  true if the handle had an `:encoding` layer for something other than
+  UTF-8.
+* `write` to a path writes UTF-8. It dies for non-ASCII output if
+  `other_encoding` is true, so it can't silently change a file's
+  encoding.
+* `write` to a handle prints characters if the handle's last output layer
+  is `utf8`, and UTF-8 bytes otherwise.
+* `utf8::is_utf8` can't decide any of this, since it shows how perl
+  stores a string.
 * `_croak` localizes `$!`, because loading Carp changes it.
 * `set` checks a key and value by parsing the lines that would hold
   them, so it always agrees with the parser. The key goes first, so both
@@ -56,8 +66,9 @@ core modules. This file is not distributed.
   before it opens anything, so bad data can't damage a file.
 * `write` takes an object that overloads `""` as a path, unless it's an
   open handle.
-* `write` with no changes gives exactly the text that was read.
-  `read_file` uses `:raw`, and so does `write` to a path.
+* `write` with no changes gives exactly the bytes that were read, or,
+  from `read_string`, the string as UTF-8. `read_file` uses `:raw`, and
+  so does `write` to a path.
 * `set` and `write` leave the caller's `$@`, `$!`, `$/`, `$,`, and `$\`
   unchanged.
 * Getting something that isn't there returns `undef`, and never dies or
@@ -74,7 +85,7 @@ core modules. This file is not distributed.
 * A long, strange line must not make parsing slow. `t/long_lines.t`
   checks that.
 * The module doesn't change the caller's `$!`, `$@` (unless it dies),
-  `$/`, or string.
+  `$/`, or strings.
 
 ## Settled decisions
 
@@ -114,8 +125,18 @@ core modules. This file is not distributed.
   one during the parse made parsing up to 2.5% slower.
 * `LinguINI::Section::get` is in the same file, with no `package` block,
   which would be another scope.
-* There are no options, not even for the encoding. Callers decode by
-  opening the file with a layer and using `read_fh`.
+* There are no options, not even for the encoding. UTF-8 is the default,
+  and callers use another encoding by opening the file with a layer and
+  using `read_fh`.
+* Decoding and encoding use `utf8::decode` and `utf8::encode`, which are
+  built in. `Encode` would be another module to load. `utf8::decode` also
+  takes surrogates and code points above U+10FFFF.
+* `read_string` goes straight to `_parse`, not through a handle, since
+  perl can't open a string with characters over 0xFF.
+* A tied handle is found with `tied`, since perl shows the layers of a
+  handle that was opened before it was tied.
+* A byte order mark is only `\x{FEFF}`, since the text is decoded. The
+  three bytes of a UTF-8 one are ordinary characters to `read_string`.
 * The module starts with `use v5.36` instead of `use strict` and
   `use warnings`. It turns both on without loading either file, which
   keeps startup fast.
@@ -126,8 +147,7 @@ core modules. This file is not distributed.
   faster to parse, and files that are half section headers about 1.5%
   slower.
 * Only spaces and tabs are trimmed. Under `use v5.36`, `\s` also matches
-  characters such as `\xA0` and `\x85`, which can be bytes in the middle
-  of a UTF-8 character in undecoded text.
+  characters such as `\xA0` and `\x85`, which are part of a value.
 * After a value, `;` or `#` starts a comment only with a space or tab
   before it, and a space, a tab, or the end of the line after it. That
   keeps colors such as `#fff` and URLs such as `http://h/#frag` whole.

@@ -36,6 +36,9 @@ LinguINI - A lean INI file reader and writer
 LinguINI reads INI files. It's meant to be small and fast, and it uses
 only modules that come with Perl. It needs Perl v5.36 or later.
 
+A file has to be UTF-8, and every section name, key, and value that you
+get is a decoded Perl string. For other encodings, see L</ENCODINGS>.
+
 A file like this:
 
 	name = example
@@ -85,18 +88,19 @@ The source is the file name, C<the filehandle>, or C<the string>. The
 quoted text is the line after LinguINI has removed any comment.
 
 They also die for text with a NUL character anywhere in it, since that
-is probably UTF-16 that nobody has decoded. See L</DECODING TEXT>.
+is probably UTF-16 that nobody has decoded. See L</ENCODINGS>.
 
 =over 4
 
 =item read_file( $path )
 
-Reads the file at C<$path> and returns its object. The values are bytes,
-just as they are in the file.
+Reads the file at C<$path>, which has to be UTF-8, and returns its
+object. The section names, keys, and values are decoded strings.
 
-It dies if there's no file name (C<$path> is undefined or empty), or if
-it can't open or read the file. The message has the system's reason. If
-a read fails partway, it dies, and never parses just the part it got.
+It dies if there's no file name (C<$path> is undefined or empty), if it
+can't open or read the file, or if the file isn't UTF-8. The message
+names the file, and has the system's reason if the system gave one. If a
+read fails partway, it dies, and never parses just the part it got.
 
 =cut
 
@@ -106,13 +110,8 @@ sub read_file( $class, $path = undef ) {
 	local $!;
 	open my $fh, '<:raw', $path or _croak( "Could not open '$path': $!" );
 
-	local $/;
-	$! = 0;
-	my $text = readline $fh;
-	my $error = $!;
-	_croak( "Could not read '$path': $error" ) if $error and ( ! defined $text or $fh->error > 0 );
-
-	$text //= '';
+	my $text = _slurp( $fh, "'$path'" );
+	utf8::decode( $text ) or _croak( "Could not read '$path': it isn't UTF-8" );
 	return bless { data => _parse( $text, $path ), text => $text }, $class;
 	}
 
@@ -127,13 +126,17 @@ all of its text then. Your own setting of C<$/> doesn't matter.
 Line numbers in errors count from where the reading started.
 
 If the handle has a layer that decodes, such as C<:utf8> or
-C<:encoding(UTF-8)>, the object remembers that, and C<write> won't put
-non-ASCII text from it in a file by name. See L</DECODING TEXT>. A tied
-handle doesn't show whether it decodes.
+C<:encoding(cp1252)>, its characters are used as they are. Otherwise it
+gives bytes, which have to be UTF-8. Either way, you get decoded strings.
 
-It dies if C<$fh> isn't an open filehandle (a file name isn't one), or
-if reading fails. The message has the system's reason. If a read fails
-partway, it dies, and never parses just the part it got.
+LinguINI can't see the layers of a tied handle, so what it returns counts
+as bytes. If yours returns text that's already decoded, this may die
+because it isn't UTF-8. Read the text yourself and use C<read_string>.
+
+It dies if C<$fh> isn't an open filehandle (a file name isn't one), if
+reading fails, or if the bytes aren't UTF-8. The message has the system's
+reason if the system gave one. If a read fails partway, it dies, and never
+parses just the part it got.
 
 =cut
 
@@ -142,26 +145,30 @@ sub read_fh( $class, $fh = undef ) {
 	require Scalar::Util;
 	_croak( 'Not an open filehandle' ) unless defined Scalar::Util::openhandle( $fh );
 
-	# a layer that decodes puts utf8 last. Through a glob, since perl v5.36
-	# finds no layers for an IO reference.
+	# A layer that decodes puts utf8 last. Through a glob, since perl v5.36
+	# finds no layers for an IO reference. A tied handle counts as having none,
+	# though perl shows the ones of a handle it was tied over.
 	local *HANDLE;
 	*HANDLE = $fh;
-	my @layers = PerlIO::get_layers( *HANDLE );
-	my $decoded = @layers && $layers[-1] eq 'utf8';
+	my @layers = tied *HANDLE ? () : PerlIO::get_layers( *HANDLE );
 
-	local $/;
-	$! = 0;
-	my $text = readline $fh;
-	my $error = $!;
-	_croak( "Could not read the filehandle: $error" ) if $error and ( ! defined $text or $fh->error > 0 );
+	my $text = _slurp( $fh, 'the filehandle' );
+	_croak( "Could not read the filehandle: it isn't UTF-8" )
+		unless @layers && $layers[-1] eq 'utf8' or utf8::decode( $text );
 
-	$text //= '';
-	return bless { data => _parse( $text, 'the filehandle' ), text => $text, decoded => $decoded }, $class;
+	# perl gives UTF-8 layers the names utf8 and utf-8-strict
+	my $other = grep /\Aencoding\((?!utf8\)|utf-8-strict\))/, @layers;
+	return bless { data => _parse( $text, 'the filehandle' ), text => $text, other_encoding => $other }, $class;
 	}
 
 =item read_string( $text )
 
 Parses C<$text> and returns its object. Your string doesn't change.
+
+C<$text> is decoded text: each character is a character, not a byte of
+some encoding. LinguINI can't tell the two apart, so if you give it UTF-8
+bytes, you get the bytes back as your strings, and C<write> encodes them
+a second time.
 
 It dies if C<$text> is undefined.
 
@@ -172,11 +179,21 @@ sub read_string( $class, $text = undef ) {
 	return bless { data => _parse( $text, 'the string' ), text => $text }, $class;
 	}
 
+# the rest of the handle, or die if reading fails
+sub _slurp( $fh, $name ) {
+	local $/;
+	$! = 0;
+	my $text = readline $fh;
+	my $error = $!;
+	_croak( "Could not read $name: $error" ) if $error and ( ! defined $text or $fh->error > 0 );
+	return $text // '';
+	}
+
 sub _parse( $text, $source ) {
 	_croak( "Could not parse $source: it has a NUL character, so it may be undecoded UTF-16" )
 		if index( $text, "\0" ) >= 0;
 
-	$text =~ s/\A(?:\xEF\xBB\xBF|\x{FEFF})//;
+	$text =~ s/\A\x{FEFF}//;
 	$text =~ s/\r\n?/\n/g if index( $text, "\r" ) >= 0;
 	$text =~ s/[ \t][;#](?:[ \t][^\n]*)?(?=\n|\z)//g
 		if index( $text, ';' ) >= 0 or index( $text, '#' ) >= 0;
@@ -233,8 +250,8 @@ A section object has a C<set> too:
 
 	$config->section( 'server' )->set( 'port', 8080 );
 
-The value is stored as a string. Nothing changes in the file until you
-call C<write>.
+Give it decoded strings, like the ones you get. The value is stored as a
+string. Nothing changes in the file until you call C<write>.
 
 It dies, and changes nothing, rather than take anything that wouldn't
 read back the same, such as:
@@ -336,24 +353,18 @@ would join a blank line's LF, the new line ends in CRLF.
 
 =back
 
-A path is written as bytes, so the text and the values must be bytes. It
-dies if the text has characters that don't fit in a byte. It also dies
-if C<read_fh> read decoded text and the output has a character that
-isn't ASCII, since writing it as bytes would change the file's encoding.
-To write decoded text, open the file with an encoding layer and pass the
-handle.
-
-LinguINI can't tell whether the string you gave C<read_string> was
-decoded, or the text from a tied handle, or a value you gave C<set>. If
-you write to a path, make sure they're bytes. See L</DECODING TEXT>.
+A file at a path is written as UTF-8. The one exception is text that
+C<read_fh> got from a handle with an C<:encoding> layer for something
+other than UTF-8: if the output isn't ASCII, C<write> dies, since it
+would change the file's encoding. Write to a handle with the same layer
+instead.
 
 A handle is written at its current position and is left open. Since
 LinguINI doesn't close it, check C<close> yourself to know that the text
-got to the file.
-
-If the text has characters that don't fit in a byte and the handle has no
-encoding layer, perl warns C<Wide character in print> and writes the
-whole text as UTF-8.
+got to the file. A handle with a layer that encodes gets characters, and
+the layer encodes them. Any other handle, a tied one included, gets UTF-8
+bytes. If the layer's encoding can't hold one of the characters, Perl
+warns and writes an escape, such as C<\x{263a}>, in its place.
 
 Before it opens a file, C<write> checks that its text reads back as the
 object's data, so a problem with the data doesn't damage the file.
@@ -518,7 +529,8 @@ Lines can end in LF, CRLF, or CR, even mixed in one file.
 
 =item *
 
-A UTF-8 byte order mark at the start is ignored, decoded or not.
+A byte order mark at the start is ignored. In a string for C<read_string>,
+that's the character C<U+FEFF>.
 
 =item *
 
@@ -526,37 +538,45 @@ Section names and keys are case-sensitive.
 
 =back
 
-=head1 DECODING TEXT
+=head1 ENCODINGS
 
-There's no encoding option. C<read_file> gives you bytes. To get
-decoded text, open the file with an encoding layer and pass the handle
-to C<read_fh>:
+LinguINI wants UTF-8 and gives you strings. There's nothing to set up:
 
-	open my $fh, '<:encoding(UTF-8)', 'app.ini'
+	my $config = LinguINI->read_file( 'app.ini' );
+	my $name   = $config->global( 'name' );   # characters, not bytes
+	$config->write( 'app.ini' );              # UTF-8 again
+
+There's no encoding option. For a file in another encoding, open it with
+a layer for that encoding and pass the handle to C<read_fh>. To write it
+again, pass C<write> a handle with the same layer. This reads and writes a
+cp1252 file:
+
+	use LinguINI;
+
+	open my $in, '<:encoding(cp1252)', 'app.ini'
 		or die "Could not open app.ini: $!";
-	my $config = LinguINI->read_fh( $fh );
+	my $config = LinguINI->read_fh( $in );
+	close $in or die "Could not close app.ini: $!";
 
-If you write to a path, the text and the values must be bytes. After
-C<read_fh> decodes, C<write> dies rather than write non-ASCII text to
-a path. It can't do that for text that you decoded yourself and gave to
-C<read_string>, or for decoded values that you give to C<set> after
-C<read_file>.
+	$config->set( 'server', 'owner', "Ren\x{E9}e" );
 
-To write decoded text, open the file for writing with the same layer and
-pass that handle to C<write>. Read the file first, since opening it for
-writing empties it:
-
-	open my $out, '>:encoding(UTF-8)', 'app.ini'
+	open my $out, '>:encoding(cp1252)', 'app.ini'
 		or die "Could not open app.ini: $!";
 	$config->write( $out );
 	close $out or die "Could not close app.ini: $!";
 
-The layer, not LinguINI, deals with bytes that aren't valid for the
-encoding. C<:encoding(UTF-8)> warns about such a byte and puts an escape
-such as C<\xE9> in the text in its place.
+Read the file before you open it for writing, since that empties it. It
+stays empty if C<write> then dies.
 
-A UTF-16 file has to be decoded this way too. Use C<:encoding(UTF-16)>
-if the file starts with a byte order mark.
+The layer, not LinguINI, deals with bytes that aren't valid for its
+encoding. C<:encoding(UTF-8)> warns about such a byte and puts an escape
+such as C<\xE9> in the text in its place, and C<:utf8> doesn't check the
+bytes. C<read_file>, and C<read_fh> with no layer, die instead. They
+decode with C<utf8::decode>, which also takes what Perl allows beyond
+strict UTF-8, such as surrogates.
+
+A UTF-16 file has to be read this way too. Use C<:encoding(UTF-16)> if
+the file starts with a byte order mark.
 
 =head1 DIFFERENCES FROM CONFIG::TINY
 

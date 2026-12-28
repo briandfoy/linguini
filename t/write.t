@@ -56,6 +56,37 @@ subtest 'no changes gives the same bytes' => sub {
 		}
 	};
 
+subtest 'no changes to UTF-8 gives the same bytes' => sub {
+	my $bytes = "; \xE2\x98\xBA\r\n[\xC3\xA9]\n\xF0\x9F\x98\x80 = \xC3\xA9 ; c\r";
+
+	foreach my $row ( [ 'with no byte order mark', $bytes ], [ 'with a byte order mark', "\xEF\xBB\xBF$bytes" ] ) {
+		my( $label, $content ) = @$row;
+		my $path = make_file( $content );
+		my $config = $class->read_file( $path );
+		my $text = $config->{text};
+		is written( $config ), $content, "read_file $label";
+		is $config->{text}, $text, 'the object\'s text is still decoded';
+		is written( $config ), $content, 'and a second time';
+
+		foreach my $mode ( '<', '<:utf8', '<:encoding(UTF-8)' ) {
+			open my $fh, $mode, $path or die "Could not open '$path': $!";
+			is written( $class->read_fh( $fh ) ), $content, "$mode $label";
+			}
+		}
+	};
+
+subtest 'set, write, and read again' => sub {
+	my $path = make_file( "[s]\n\xC3\xA9 = 1 ; c\n" );
+	my $config = $class->read_file( $path );
+	$config->set( 's', "\xE9", "caf\xE9" );
+	$config->set( "\x{263A}", 'k', "\xE9" );
+	$config->write( $path );
+
+	is slurp( $path ), "[s]\n\xC3\xA9 = caf\xC3\xA9 ; c\n\n[\xE2\x98\xBA]\nk = \xC3\xA9\n", 'the bytes';
+	is_deeply $class->read_file( $path )->as_hash,
+		{ s => { "\xE9" => "caf\xE9" }, "\x{263A}" => { k => "\xE9" } }, 'the data';
+	};
+
 # label, text, the set calls, the output
 my @table = (
 	[ 'a changed value', "[s]\n  a  =  1  \nb=2\n", [ [ 's', 'a', 'x y' ] ], "[s]\n  a  =  x y  \nb=2\n" ],
@@ -81,14 +112,14 @@ my @table = (
 		"[s]\na=1\n[t]\n[s]\nb = 2\n; c\n" ],
 	[ 'a new global key', "; top\ng=1\n# c\n[s]\n", [ [ '.', 'h', '2' ] ], "; top\ng=1\nh = 2\n# c\n[s]\n" ],
 	[ 'the first global key', "; top\n[s]\n", [ [ '.', 'b', '2' ], [ '.', 'a', '1' ] ], "a = 1\nb = 2\n; top\n[s]\n" ],
-	[ 'the first global key after a byte order mark', "\xEF\xBB\xBF[s]\n", [ [ '.', 'a', '1' ] ],
+	[ 'the first global key after a byte order mark', "\x{FEFF}[s]\n", [ [ '.', 'a', '1' ] ],
 		"\xEF\xBB\xBFa = 1\n[s]\n" ],
 	[ 'a global key in an empty file', '', [ [ '.', 'a', '1' ] ], "a = 1\n" ],
 	[ 'new sections', "a=1\n", [ [ 'z', 'k', '1' ], [ 'b', 'd', '2' ], [ 'b', 'c', '3' ] ],
 		"a=1\n\n[b]\nc = 3\nd = 2\n\n[z]\nk = 1\n" ],
 	[ 'a new section after a blank line', "a=1\n\n", [ [ 's', 'k', '1' ] ], "a=1\n\n[s]\nk = 1\n" ],
 	[ 'a new section in an empty file', '', [ [ 's', 'k', '1' ] ], "[s]\nk = 1\n" ],
-	[ 'a new section after only a byte order mark', "\xEF\xBB\xBF", [ [ 's', 'k', '1' ] ], "\xEF\xBB\xBF[s]\nk = 1\n" ],
+	[ 'a new section after only a byte order mark', "\x{FEFF}", [ [ 's', 'k', '1' ] ], "\xEF\xBB\xBF[s]\nk = 1\n" ],
 	[ 'a new section after one blank line', "\n", [ [ 's', 'k', '1' ] ], "\n[s]\nk = 1\n" ],
 	[ 'global keys and a section in an empty file', '', [ [ 's', 'k', '1' ], [ '.', 'g', '2' ] ],
 		"g = 2\n\n[s]\nk = 1\n" ],
@@ -122,6 +153,7 @@ foreach my $row ( @table ) {
 		my $data = $config->as_hash;
 		my $output = written( $config );
 		is $output, $expected, 'the output is right';
+		utf8::decode( $output );
 		is_deeply $class->read_string( $output )->as_hash, $data, 'it reads back the same';
 		};
 	}
@@ -187,51 +219,118 @@ subtest 'writes to a path object' => sub {
 	is slurp( "$temp" ), "a=1\n", 'a File::Temp object is a handle';
 	};
 
-subtest 'decoded text' => sub {
+sub open_source( $mode, $path ) {
+	open my $fh, $mode, $path or die "Could not open '$path': $!";
+	return $fh;
+	}
+
+subtest 'text from a UTF-8 handle goes to a path' => sub {
 	my $bytes = "name = caf\xC3\xA9\n";
 	my $source = make_file( $bytes );
-	my $message = 'its text was decoded, so write to a filehandle with an encoding layer';
-
-	my $handle = sub( $layer ) {
-		open my $fh, $layer, $source or die "Could not open '$source': $!";
-		return $fh;
-		};
 
 	foreach my $row (
-		[ ':encoding(UTF-8)',   sub { $handle->( '<:encoding(UTF-8)' ) } ],
-		[ ':utf8',              sub { $handle->( '<:utf8' ) } ],
-		[ ':encoding and crlf', sub { $handle->( '<:encoding(UTF-8):crlf' ) } ],
-		[ 'an IO reference',    sub { *{ $handle->( '<:utf8' ) }{IO} } ],
-		[ 'an IO::File object', sub { IO::File->new( $source, '<:utf8' ) } ],
-		[ 'a glob',             sub { open DECODED_GLOB, '<:utf8', $source or die; *DECODED_GLOB } ],
+		[ ':encoding(UTF-8)',    sub { open_source( '<:encoding(UTF-8)', $source ) } ],
+		[ ':encoding(utf-8)',    sub { open_source( '<:encoding(utf-8)', $source ) } ],
+		[ ':encoding(utf8)',     sub { open_source( '<:encoding(utf8)', $source ) } ],
+		[ ':encoding(UTF_8)',    sub { open_source( '<:encoding(UTF_8)', $source ) } ],
+		[ ':utf8',               sub { open_source( '<:utf8', $source ) } ],
+		[ ':encoding and crlf',  sub { open_source( '<:encoding(UTF-8):crlf', $source ) } ],
+		[ 'an IO reference',     sub { *{ open_source( '<:utf8', $source ) }{IO} } ],
+		[ 'an IO::File object',  sub { IO::File->new( $source, '<:utf8' ) } ],
+		[ 'a glob',              sub { open DECODED_GLOB, '<:utf8', $source or die; *DECODED_GLOB } ],
 		[ 'an in-memory handle', sub { open my $fh, '<:encoding(UTF-8)', \$bytes or die; $fh } ],
 		) {
 		my( $label, $open ) = @$row;
-		my $config = $class->read_fh( $open->() );
-		my $path = make_file( "old\n" );
-
-		my $line = __LINE__ + 1;
-		ok ! eval { $config->write( $path ); 1 }, "$label: write to a path dies";
-		like $@, qr/\ACould not write '\Q$path\E': $message at \Q$0\E line $line\b/, 'the message says why';
-		is slurp( $path ), "old\n", 'the file keeps its old contents';
-
-		open my $out, '>:encoding(UTF-8)', $path or die "Could not open '$path': $!";
-		$config->write( $out );
-		close $out or die "Could not close '$path': $!";
-		is slurp( $path ), $bytes, 'a handle works';
-		}
-
-	my $config = $class->read_fh( $handle->( '<:encoding(UTF-8)' ) );
-	$config->set( '.', 'name', 'cafe' );
-	is written( $config ), "name = cafe\n", 'ASCII output can go to a path';
-
-	foreach my $layer ( '<', '<:raw', '<:crlf', '<:utf8:bytes' ) {
-		is written( $class->read_fh( $handle->( $layer ) ) ), $bytes, "$layer doesn't decode";
+		is written( $class->read_fh( $open->() ) ), $bytes, $label;
 		}
 	};
 
+subtest 'text from another encoding doesn\'t go to a path' => sub {
+	my $message = 'its text came from a handle with another encoding, so write to a filehandle with the same layer';
+
+	foreach my $row (
+		[ 'cp1252',  "name = caf\xE9\n" ],
+		[ 'latin1',  "name = caf\xE9\n" ],
+		[ 'UTF-16',  "\xFE\xFF" . join( '', map "\0$_", split //, "name = caf\xE9\n" ) ],
+		) {
+		my( $encoding, $bytes ) = @$row;
+		my $config = $class->read_fh( open_source( "<:encoding($encoding)", make_file( $bytes ) ) );
+		my $path = make_file( "old\n" );
+
+		my $line = __LINE__ + 1;
+		ok ! eval { $config->write( $path ); 1 }, "$encoding: write to a path dies";
+		like $@, qr/\ACould not write '\Q$path\E': $message at \Q$0\E line $line\b/, 'the message says why';
+		is slurp( $path ), "old\n", 'the file keeps its old contents';
+
+		open my $out, ">:encoding($encoding)", $path or die "Could not open '$path': $!";
+		$config->write( $out );
+		close $out or die "Could not close '$path': $!";
+		is slurp( $path ), $bytes, 'a handle with the same layer works';
+
+		$config->set( '.', 'name', 'cafe' );
+		is written( $config ), "name = cafe\n",
+			'ASCII output can go to a path';
+		}
+
+	my $source = make_file( "name = caf\xE9\n" );
+	my $fh = open_source( '<:encoding(cp1252):bytes', $source );
+	my $config = $class->read_fh( $fh );
+	ok ! eval { $config->write( make_file( '' ) ); 1 }, 'even if the handle stopped decoding';
+	};
+
+subtest 'writes to each kind of handle' => sub {
+	my $config = $class->read_string( "a = \xE9\x{20AC}\n" );
+	my $utf8   = "a = \xC3\xA9\xE2\x82\xAC\n";
+
+	foreach my $row (
+		[ '>',                   $utf8 ],
+		[ '>:raw',               $utf8 ],
+		[ '>:crlf',              $utf8 =~ s/\n/\r\n/r ],
+		[ '>:utf8',              $utf8 ],
+		[ '>:utf8:bytes',        $utf8 ],
+		[ '>:encoding(UTF-8)',   $utf8 ],
+		[ '>:encoding(cp1252)',  "a = \xE9\x80\n" ],
+		) {
+		my( $mode, $expected ) = @$row;
+		my $path = make_file( '' );
+		my $fh = open_source( $mode, $path );
+		$config->write( $fh );
+		close $fh or die "Could not close '$path': $!";
+		is slurp( $path ), $expected, $mode;
+		}
+
+	my $memory = '';
+	open my $fh, '>', \$memory or die "Could not open the string: $!";
+	$config->write( *{$fh}{IO} );
+	close $fh;
+	is $memory, $utf8, 'an in-memory IO reference';
+	};
+
+package TiedOutput {
+	sub TIEHANDLE( $class, $output ) { return bless \$output, $class }
+	sub PRINT( $self, @text ) { $$$self .= join '', @text; return 1 }
+	}
+
+subtest 'writes bytes to a tied handle' => sub {
+	my $config = $class->read_string( "a = \xE9\n" );
+
+	my $output = '';
+	tie *OUT, 'TiedOutput', \$output;
+	$config->write( \*OUT );
+	untie *OUT;
+	is $output, "a = \xC3\xA9\n", 'UTF-8';
+
+	open OUT_OPEN, '>:utf8', make_file( '' ) or die "Could not open: $!";
+	$output = '';
+	tie *OUT_OPEN, 'TiedOutput', \$output;
+	$config->write( \*OUT_OPEN );
+	untie *OUT_OPEN;
+	close OUT_OPEN;
+	is $output, "a = \xC3\xA9\n", 'tied over a handle that encodes';
+	};
+
 subtest 'a blank line after a byte order mark is enough' => sub {
-	foreach my $bom ( "\xEF\xBB\xBF", "\x{FEFF}" ) {
+	foreach my $bom ( "\x{FEFF}" ) {
 		my $config = $class->read_string( "$bom\n" );
 		$config->set( 's', 'k', 1 );
 		open my $fh, '>:encoding(UTF-8)', \my $output or die "Could not open the string: $!";
@@ -278,10 +377,11 @@ subtest 'writes decoded text to a handle' => sub {
 		'the bytes are right';
 	};
 
-subtest 'writes characters that fit in a byte' => sub {
+subtest 'how perl stores a string doesn\'t matter' => sub {
 	my $text = "a=\xE9\n";
+	is written( $class->read_string( $text ) ), "a=\xC3\xA9\n", 'downgraded';
 	utf8::upgrade( $text );
-	is written( $class->read_string( $text ) ), "a=\xE9\n", 'each is one byte';
+	is written( $class->read_string( $text ) ), "a=\xC3\xA9\n", 'upgraded';
 	};
 
 subtest 'returns nothing' => sub {
@@ -353,12 +453,8 @@ subtest 'wide characters to a path' => sub {
 	my $path = make_file( "old\n" );
 	my $config = $class->read_string( "a=1\n" );
 	$config->set( '.', 'a', "\x{263A}" );
-
-	my $line = __LINE__ + 1;
-	ok ! eval { $config->write( $path ); 1 }, 'write dies';
-	like $@, qr/\ACould not write '\Q$path\E': it has wide characters at \Q$0\E line $line\b/,
-		'the message says why';
-	is slurp( $path ), "old\n", 'the file keeps its old contents';
+	$config->write( $path );
+	is slurp( $path ), "a=\xE2\x98\xBA\n", 'they\'re encoded';
 	};
 
 subtest 'data that would not read back' => sub {
@@ -458,7 +554,7 @@ subtest 'every kind of syntax' => sub {
 		"a=\nb = \n", "[0]\n0=0\n", "a=b=c\n", "; x=1\n  # y=2 ; z\na=1\n", "[s] ; c\n[t];c\n[u] # c\n",
 		"a=1 ; c\nb=2\t#\tc\nc=3 ;\nd = ; c\n", "a = #fff\nb=http://h/#f\nc=x;y\nd=1 ;c\ne=; x\n",
 		qq(a="x\\n"\n), "a[]=1\n", "a=1\na=2\n", "[s]\na=1\n[t]\n[s]\nb=2\n", "[s]\na=1\nA=2\n[S]\n",
-		"[s]\r\na=1\nb=2\r\r\nc=3", "\xEF\xBB\xBF[s]\na=1\n", "\x{FEFF}a=\x{263A}\n", "[.a]\n[a.]\n[..]\n",
+		"[s]\r\na=1\nb=2\r\r\nc=3", "\x{FEFF}[s]\na=\xE9\n", "\x{FEFF}a=\x{263A}\n", "[.a]\n[a.]\n[..]\n",
 		'', "\n \t\n\n",
 		);
 
@@ -473,10 +569,9 @@ subtest 'every kind of syntax' => sub {
 		$config->set( 'another', 'key', '' );
 
 		open my $fh, '>', \my $output or die "Could not open the string: $!";
-		binmode $fh, ':encoding(UTF-8)' if $text =~ /[^\x00-\xFF]/;
 		$config->write( $fh );
 		close $fh;
-		utf8::decode( $output ) if $text =~ /[^\x00-\xFF]/;
+		utf8::decode( $output );
 
 		is_deeply $class->read_string( $output )->as_hash, $config->as_hash,
 			'it reads back the same: ' . $text =~ s/([^ -~])/sprintf '\\x{%X}', ord $1/ger;
@@ -497,11 +592,14 @@ subtest 'long lines' => sub {
 		[ 'many comments',         "; c\n" x ( 2 * $n ) ],
 		) {
 		my( $label, $text ) = @$row;
-		my $config = $class->read_string( $text );
-		$config->set( "new $_", 'a', 1 ) foreach 1 .. 100;
-		my $start = time;
-		written( $config );
-		cmp_ok time - $start, '<', 2, "writing $label finishes quickly";
+		# then with a wide character, so that perl keeps the text as UTF-8
+		foreach my $case ( [ $label, $text ], [ "decoded $label", "; \x{263A}\n$text" ] ) {
+			my $config = $class->read_string( $case->[1] );
+			$config->set( "new $_", 'a', "\xE9" ) foreach 1 .. 100;
+			my $start = time;
+			written( $config );
+			cmp_ok time - $start, '<', 2, "writing $case->[0] finishes quickly";
+			}
 		}
 	};
 

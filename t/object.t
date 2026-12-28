@@ -106,14 +106,14 @@ subtest 'as_hash is a copy' => sub {
 	};
 
 subtest 'keeps the text it read' => sub {
-	my $original = "\xEF\xBB\xBFa = 1 ; c\r\n# x\r[s]\r\n";
+	my $original = "\x{FEFF}a = 1 ; c\r\n# x\r[s]\r\n";
 	my $config = $class->read_string( $original );
 	is $config->{text}, $original, 'the text is exactly what was read';
 	};
 
 subtest 'keeps the text it read from a file' => sub {
-	my $original = "\xEF\xBB\xBFa = 1 ; c\r\n# x\r\n[s]\r\n";
-	my $path = make_file( $original );
+	my $original = "\x{FEFF}a = \xE9 ; c\r\n# x\r\n[s]\r\n";
+	my $path = make_file( "\xEF\xBB\xBFa = \xC3\xA9 ; c\r\n# x\r\n[s]\r\n" );
 
 	is $class->read_file( $path )->{text}, $original, 'read_file';
 

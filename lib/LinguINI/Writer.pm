@@ -65,15 +65,21 @@ sub _write( $self, $target ) {
 		};
 	LinguINI::_croak( "Could not write $name: it would not read back the same" )
 		unless _same( $read, $self->{data} );
-	LinguINI::_croak( "Could not write $name: its text was decoded, so write to a filehandle with an encoding layer" )
-		if ! $handle and $self->{decoded} and $output =~ /[^\x00-\x7F]/;
-	LinguINI::_croak( "Could not write $name: it has wide characters" )
-		if ! $handle and $output =~ /[^\x00-\xFF]/;
+	LinguINI::_croak( "Could not write $name: its text came from a handle with another encoding, so write to a filehandle with the same layer" )
+		if ! $handle and $self->{other_encoding} and $output =~ /[^\x00-\x7F]/;
+
+	# A handle that encodes gets characters, and everything else gets UTF-8. A
+	# tied handle doesn't encode. See read_fh about the glob.
+	local *HANDLE;
+	*HANDLE = $target if $handle;
+	my @layers = tied *HANDLE ? () : PerlIO::get_layers( *HANDLE, output => 1 );
+	my $encoded = $output;
+	utf8::encode( $encoded ) unless @layers && $layers[-1] eq 'utf8';
 
 	my $fh = $handle ? $target : undef;
 	# as a string, since open treats some references as in-memory files
 	$handle or open $fh, '>:raw', "$target" or LinguINI::_croak( "Could not open $name: $!" );
-	print {$fh} $output and ( $handle or close $fh )
+	print {$fh} $encoded and ( $handle or close $fh )
 		or LinguINI::_croak( "Could not write $name: $!" );
 
 	$self->{text} = $output;
@@ -83,7 +89,7 @@ sub _write( $self, $target ) {
 # Make the text that write writes: the text that was read, with only
 # what's needed to give it the data
 sub _merge( $data, $text ) {
-	my $bom = $text =~ s/\A(\xEF\xBB\xBF|\x{FEFF})// ? $1 : '';
+	my $bom = $text =~ s/\A\x{FEFF}// ? "\x{FEFF}" : '';
 	my( $eol ) = $text =~ /(\r\n?|\n)/;
 	$eol //= "\n";
 

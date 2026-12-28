@@ -39,6 +39,8 @@ my @table = (
 	[ 'many keys',                   "k = v\n" x $lines . 'a',      $lines + 1 ],
 	);
 
+my @decoded;
+
 sub dumped( $data ) {
 	local $Data::Dumper::Sortkeys = 1;
 	local $Data::Dumper::Terse    = 1;
@@ -46,7 +48,22 @@ sub dumped( $data ) {
 	return Dumper( $data );
 	}
 
+# the same texts after a wide character, which makes perl keep them as UTF-8
+# and count positions in them differently
 foreach my $row ( @table ) {
+	my( $label, $text, $outcome ) = @$row;
+	$outcome++ unless ref $outcome;
+	push @decoded, [ "decoded: $label", "; \x{263A}\n$text", $outcome ];
+	}
+
+# and with long runs of wide characters
+push @decoded,
+	[ 'decoded: a long key',      "\x{263A}" x $n,              1 ],
+	[ 'decoded: a long name',     '[' . "\x{E9} " x $n,         1 ],
+	[ 'decoded: a long value',    "a=" . "\x{263A} " x $n,      { '.' => { a => join ' ', ( "\x{263A}" ) x $n } } ],
+	[ 'decoded: many long lines', "k\x{E9} = \x{263A}\n" x $lines . "\x{E9}", $lines + 1 ];
+
+foreach my $row ( @table, @decoded ) {
 	my( $label, $text, $outcome ) = @$row;
 	my $expected = ref $outcome ? dumped( $outcome ) : "Syntax error at line $outcome of the string";
 

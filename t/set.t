@@ -113,7 +113,7 @@ foreach my $bad ( '', "a\nb", "a\n", "a\rb", "a\0b", ' a', 'a ', 'a]', 'a]b', 'a
 	refused "the section [$label]", unreadable( 'k' ), $bad, 'k', 1, 0;
 	}
 
-foreach my $bad ( "\x{FEFF}k", "\xEF\xBB\xBFk" ) {
+foreach my $bad ( "\x{FEFF}k" ) {
 	my $label = $bad =~ s/([^ -~])/sprintf '\\x{%X}', ord $1/ger;
 	refused "the key [$label], which starts with a byte order mark", unreadable( $bad ), 'server', $bad, 1;
 
@@ -124,6 +124,21 @@ foreach my $bad ( "\x{FEFF}k", "\xEF\xBB\xBFk" ) {
 		is_deeply $config->as_hash, { '.' => { g => 1 } }, 'nothing changed';
 		};
 	}
+
+subtest 'the bytes of a byte order mark are only characters' => sub {
+	my $config = $class->read_string( "g=1\n" );
+	ok eval { $config->set( '.', "\xEF\xBB\xBFk", 2 ); 1 }, 'set takes them';
+	is $config->global( "\xEF\xBB\xBFk" ), 2, 'the key is set';
+	};
+
+subtest 'doesn\'t change the strings it\'s given' => sub {
+	my $config = $class->read_string( $text );
+	my @given = ( "s\xE9", "k\x{263A}", "v\xE9" );
+	my @copy  = @given;
+	$config->set( @given );
+	$config->section( $given[0] )->set( @given[ 1, 2 ] );
+	is_deeply \@given, \@copy, 'they\'re the same';
+	};
 
 refused 'a new section with a bad value', unreadable( 'k' ), 'new', 'k', "a\n", 0;
 refused 'an undefined value',   "No value for 'port'", 'server', 'port', undef;
