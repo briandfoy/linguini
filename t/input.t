@@ -1,0 +1,190 @@
+use v5.36;
+
+use Test::More;
+
+use File::Temp qw(tempdir);
+use IO::File;
+
+use LinguINI;
+
+my @warnings;
+local $SIG{__WARN__} = sub { push @warnings, @_ };
+
+my $class = 'LinguINI';
+my $dir   = tempdir( CLEANUP => 1 );
+
+sub make_file( $name, $content ) {
+	my $path = "$dir/$name";
+	open my $fh, '>', $path or die "Could not create '$path': $!";
+	binmode $fh;
+	print {$fh} $content;
+	close $fh or die "Could not close '$path': $!";
+	return $path;
+	}
+
+sub open_file( $path, $mode = '<' ) {
+	open my $fh, $mode, $path or die "Could not open '$path': $!";
+	return $fh;
+	}
+
+subtest 'reads a file' => sub {
+	my $path = make_file( 'plain.ini', "a=1\r\n[s]\r\nb=2\r\n" );
+	is_deeply $class->read_file( $path ), { '' => { a => 1 }, s => { b => 2 } },
+		'the config is right';
+	};
+
+subtest 'reads bytes' => sub {
+	my $path  = make_file( 'bytes.ini', "a=\xC3\xA9\n" );
+	my $value = $class->read_file( $path )->{''}{a};
+	is $value, "\xC3\xA9", 'the value is the bytes in the file';
+	is length $value, 2, 'the value has two characters';
+	};
+
+subtest 'reads decoded text' => sub {
+	my $path  = make_file( 'decoded.ini', "a=\xC3\xA9\n" );
+	my $fh    = open_file( $path, '<:encoding(UTF-8)' );
+	my $value = $class->read_handle( $fh )->{''}{a};
+	is $value, "\xE9", 'the value is decoded';
+	is length $value, 1, 'the value has one character';
+	};
+
+subtest 'reads from the current line' => sub {
+	my $fh = open_file( make_file( 'current.ini', "a=1\nb=2\n" ) );
+	my $first = <$fh>;
+	is_deeply $class->read_handle( $fh ), { '' => { b => 2 } },
+		'only the rest of the file is read';
+	};
+
+subtest 'leaves the handle open' => sub {
+	my $fh = open_file( make_file( 'open.ini', "a=1\n" ) );
+	$class->read_handle( $fh );
+	ok close $fh, 'the caller can still close it';
+	};
+
+subtest 'reads other kinds of handles' => sub {
+	my $content  = "a=1\n";
+	my $path     = make_file( 'kinds.ini', $content );
+	my $expected = { '' => { a => 1 } };
+
+	my $object = IO::File->new( $path, 'r' ) or die "Could not open '$path': $!";
+	is_deeply $class->read_handle( $object ), $expected, 'an IO::File object';
+
+	open GLOB_HANDLE, '<', $path or die "Could not open '$path': $!";
+	is_deeply $class->read_handle( *GLOB_HANDLE ), $expected, 'a glob';
+	close GLOB_HANDLE;
+
+	open my $memory, '<', \$content or die "Could not open the string: $!";
+	is_deeply $class->read_handle( $memory ), $expected, 'an in-memory handle';
+	};
+
+subtest 'allows empty input' => sub {
+	my $path = make_file( 'empty.ini', '' );
+	is_deeply $class->read_file( $path ), {}, 'an empty file';
+	is_deeply $class->read_handle( open_file( $path ) ), {}, 'a handle to an empty file';
+
+	my $fh = open_file( make_file( 'finished.ini', "a=1\n" ) );
+	my @lines = <$fh>;
+	is_deeply $class->read_handle( $fh ), {}, 'a handle already read to the end';
+	is_deeply $class->read_handle( $fh ), {}, 'the same handle again';
+	};
+
+subtest 'ignores the caller\'s $/' => sub {
+	my $path     = make_file( 'separator.ini', "a=1\n\n[s]\nb=2\n" );
+	my $expected = { '' => { a => 1 }, s => { b => 2 } };
+
+	foreach my $row ( [ 'paragraph mode', '' ], [ 'one-byte records', \1 ] ) {
+		my( $label, $separator ) = @$row;
+		local $/ = $separator;
+
+		is_deeply $class->read_file( $path ), $expected, "read_file in $label";
+		is_deeply $class->read_handle( open_file( $path ) ), $expected, "read_handle in $label";
+		is $/, $separator, "\$/ is unchanged after $label";
+		}
+	};
+
+subtest 'leaves the caller\'s $! alone' => sub {
+	my $path = make_file( 'errno.ini', "a=1\n" );
+
+	$! = 1;
+	$class->read_file( $path );
+	is $! + 0, 1, 'after read_file';
+
+	my $fh = open_file( $path );
+	$! = 1;
+	$class->read_handle( $fh );
+	is $! + 0, 1, 'after read_handle';
+	};
+
+subtest 'names the file in errors' => sub {
+	my $path = make_file( 'broken.ini', "a=1\nabc\n" );
+	my $line = __LINE__ + 1;
+	ok ! eval { $class->read_file( $path ); 1 }, 'read_file dies';
+	like $@, qr/\ASyntax error at line 2 of \Q$path\E: 'abc' at \Q$0\E line $line\b/,
+		'the message names the file and the caller';
+	};
+
+subtest 'names the handle in errors' => sub {
+	my $fh = open_file( make_file( 'broken_handle.ini', "a=1\nabc\n" ) );
+	my $line = __LINE__ + 1;
+	ok ! eval { $class->read_handle( $fh ); 1 }, 'read_handle dies';
+	like $@, qr/\ASyntax error at line 2 of the filehandle: 'abc' at \Q$0\E line $line\b/,
+		'the message names the handle and the caller';
+	};
+
+subtest 'can\'t open' => sub {
+	my $path = "$dir/missing.ini";
+	my $reason = do { local $!; open my $fh, '<', $path; "$!" };
+	my $line = __LINE__ + 1;
+	ok ! eval { $class->read_file( $path ); 1 }, 'read_file dies';
+	like $@, qr/\ACould not open '\Q$path\E': \Q$reason\E at \Q$0\E line $line\b/,
+		'the message says why';
+	};
+
+subtest 'can\'t read' => sub {
+	my $line = __LINE__ + 1;
+	ok ! eval { $class->read_file( $dir ); 1 }, 'read_file dies for a directory';
+	like $@, qr/\ACould not (?:open|read) '\Q$dir\E': .+ at \Q$0\E line $line\b/,
+		'the message names the path and the caller';
+
+	my $path = make_file( 'write_only.ini', '' );
+	my $fh   = open_file( $path, '>>' );
+	local $SIG{__WARN__} = sub {};  # perl warns about reading this handle
+	$line = __LINE__ + 1;
+	ok ! eval { $class->read_handle( $fh ); 1 }, 'read_handle dies for a write-only handle';
+	like $@, qr/\ACould not read the filehandle: .+ at \Q$0\E line $line\b/,
+		'the message names the handle and the caller';
+	close $fh;  # fails after the bad read, and would warn if left to perl
+	};
+
+subtest 'no file name' => sub {
+	foreach my $row ( [ 'undef', undef ], [ 'an empty string', '' ] ) {
+		my( $label, $path ) = @$row;
+		my $line = __LINE__ + 1;
+		ok ! eval { $class->read_file( $path ); 1 }, "read_file dies for $label";
+		like $@, qr/\ANo file name at \Q$0\E line $line\b/, 'the message says there is no name';
+		}
+
+	my $line = __LINE__ + 1;
+	ok ! eval { $class->read_file(); 1 }, 'read_file dies with no argument';
+	like $@, qr/\ANo file name at \Q$0\E line $line\b/, 'the message says there is no name';
+	};
+
+subtest 'not a handle' => sub {
+	my $closed = open_file( make_file( 'closed.ini', '' ) );
+	close $closed;
+
+	foreach my $row ( [ 'a file name', 'app.ini' ], [ 'undef', undef ], [ 'a closed handle', $closed ] ) {
+		my( $label, $fh ) = @$row;
+		my $line = __LINE__ + 1;
+		ok ! eval { $class->read_handle( $fh ); 1 }, "read_handle dies for $label";
+		like $@, qr/\ANot an open filehandle at \Q$0\E line $line\b/, 'the message says so';
+		}
+
+	my $line = __LINE__ + 1;
+	ok ! eval { $class->read_handle(); 1 }, 'read_handle dies with no argument';
+	like $@, qr/\ANot an open filehandle at \Q$0\E line $line\b/, 'the message says so';
+	};
+
+is_deeply \@warnings, [], 'there are no warnings';
+
+done_testing();

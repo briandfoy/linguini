@@ -11,6 +11,33 @@ LinguINI - A lean INI file reader
 
 =cut
 
+sub read_file( $class, $path = undef ) {
+	_croak( 'No file name' ) unless defined $path and length $path;
+
+	local $!;
+	open my $fh, '<', $path or _croak( "Could not open '$path': $!" );
+
+	local $/;
+	$! = 0;
+	my $text = readline $fh;
+	_croak( "Could not read '$path': $!" ) if !defined $text and $!;
+
+	return _parse( $text // '', $path );
+	}
+
+sub read_handle( $class, $fh = undef ) {
+	local $!;
+	require Scalar::Util;
+	_croak( 'Not an open filehandle' ) unless defined Scalar::Util::openhandle( $fh );
+
+	local $/;
+	$! = 0;
+	my $text = readline $fh;
+	_croak( "Could not read the filehandle: $!" ) if !defined $text and $!;
+
+	return _parse( $text // '', 'the filehandle' );
+	}
+
 sub read_string( $class, $text = undef ) {
 	_croak( 'No text to parse' ) unless defined $text;
 	return _parse( $text, 'the string' );
