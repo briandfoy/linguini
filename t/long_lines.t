@@ -1,5 +1,6 @@
 use v5.36;
 
+use Data::Dumper;
 use Test::More;
 use Time::HiRes qw(time);
 
@@ -9,30 +10,53 @@ my $class = 'LinguINI';
 
 my $n = 50_000;
 
+# the outcome is the line number of the syntax error, or the data
 my @table = (
-	[ 'an open bracket and spaces',  '[' . ' ' x $n ],
-	[ 'an open name and spaces',     '[a' . ' ' x $n ],
-	[ 'an open name with spaces',    '[' . 'a ' x $n ],
-	[ 'text far after a header',     '[a]' . ' ' x $n . 'x' ],
-	[ 'open brackets',               '[' x $n ],
-	[ 'a key and spaces',            'a' . ' ' x $n ],
-	[ 'a key with spaces',           'a ' x $n ],
-	[ 'a gap inside a key',          'a' . ' ' x $n . 'b' ],
-	[ 'leading spaces',              ' ' x $n . 'a' ],
-	[ 'spaces before a value',       'a=' . ' ' x $n . 'b' ],
-	[ 'many semicolons in a value',  'a=' . ' ;x' x $n ],
-	[ 'many comment markers',        'a=' . ' ;' x $n . 'x' ],
-	[ 'semicolons with no =',        'a;' x $n ],
-	[ 'many newlines',               "\n" x $n . 'a' ],
+	[ 'an open bracket and spaces',  '[' . ' ' x $n,                1 ],
+	[ 'an open name and spaces',     '[a' . ' ' x $n,               1 ],
+	[ 'an open name with spaces',    '[' . 'a ' x $n,               1 ],
+	[ 'text far after a header',     '[a]' . ' ' x $n . 'x',        1 ],
+	[ 'open brackets',               '[' x $n,                      1 ],
+	[ 'a key and spaces',            'a' . ' ' x $n,                1 ],
+	[ 'a key with spaces',           'a ' x $n,                     1 ],
+	[ 'a gap inside a key',          'a' . ' ' x $n . 'b',          1 ],
+	[ 'leading spaces',              ' ' x $n . 'a',                1 ],
+	[ 'spaces before a value',       'a=' . ' ' x $n . 'b',         { '' => { a => 'b' } } ],
+	[ 'many semicolons in a value',  'a=' . ' ;x' x $n,             { '' => { a => ';x' . ' ;x' x ( $n - 1 ) } } ],
+	[ 'many comment markers',        'a=' . ' ;' x $n . 'x',        { '' => { a => '' } } ],
+	[ 'semicolons with no =',        'a;' x $n,                     1 ],
+	[ 'many newlines',               "\n" x $n . 'a',               $n + 1 ],
 	);
 
+sub dumped( $data ) {
+	local $Data::Dumper::Sortkeys = 1;
+	local $Data::Dumper::Terse    = 1;
+	local $Data::Dumper::Useqq    = 1;
+	return Dumper( $data );
+	}
+
 foreach my $row ( @table ) {
-	my( $label, $text ) = @$row;
+	my( $label, $text, $outcome ) = @$row;
+	my $expected = ref $outcome ? dumped( $outcome ) : "Syntax error at line $outcome of the string";
 
 	subtest $label => sub {
-		my $start = time;
-		eval { $class->read_string( $text ) };
+		my $start  = time;
+		my $config = eval { $class->read_string( $text ) };
+		my $error  = $@;
 		cmp_ok time - $start, '<', 2, 'parsing finishes quickly';
+
+		my $got = $config ? dumped( $config )
+			: $error =~ /\A(Syntax error at line \d+ of the string)/ ? $1
+			: $error;
+
+		# don't use is(), which would print the whole long line
+		unless( $got eq $expected ) {
+			fail 'parsing has the right outcome';
+			diag 'got: ', substr( $got, 0, 100 );
+			return;
+			}
+
+		pass 'parsing has the right outcome';
 		};
 	}
 
