@@ -20,4 +20,5 @@ t/set.t
 t/syntax.t
 t/test_manifest
 t/write.t
+xt/benchmark.t
 xt/changes.t

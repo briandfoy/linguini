@@ -30,6 +30,11 @@ core modules. This file is not distributed.
   runs them too.
 * With Test::Manifest installed, `make test` runs only the files listed
   in `t/test_manifest`, in that order. Add new test files there.
+* `prove -lv xt/benchmark.t` compares the parsing speed and load time with
+  Config::Tiny and Config::IniFiles, and shows the times. It skips a module
+  that doesn't load. If they aren't installed, add `-I` with the `lib`
+  directory of an unpacked copy of each. Don't run anything else heavy at
+  the same time.
 
 ## Behavior to preserve
 
