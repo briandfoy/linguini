@@ -17,8 +17,8 @@ sub read_string( $class, $text = undef ) {
 	}
 
 sub _parse( $text, $source ) {
-	_croak( "Could not parse $source: it looks like undecoded UTF-16" )
-		if $text =~ /\A(?:\xFF\xFE|\xFE\xFF)/ && index( $text, "\0" ) >= 0;
+	_croak( "Could not parse $source: it has a NUL character, so it may be undecoded UTF-16" )
+		if index( $text, "\0" ) >= 0;
 
 	$text =~ s/\A(?:\xEF\xBB\xBF|\x{FEFF})//;
 	$text =~ s/\r\n?/\n/g if index( $text, "\r" ) >= 0;

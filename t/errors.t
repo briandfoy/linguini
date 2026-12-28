@@ -39,10 +39,10 @@ subtest 'no text' => sub {
 	};
 
 subtest 'undecoded UTF-16' => sub {
-	foreach my $text ( "\xFF\xFEa\0=\0001\0", "\xFE\xFF\0a\0=\0001" ) {
+	foreach my $text ( "\xFF\xFEa\0=\0001\0", "\xFE\xFF\0a\0=\0001", "a\0=\0001\0", "\0a\0=\0001", "a=b\0c" ) {
 		ok ! eval { $class->read_string( $text ); 1 }, 'read_string dies';
-		like $@, qr/\ACould not parse the string: it looks like undecoded UTF-16 at \Q$0\E line \d+/,
-			'the message says it looks like UTF-16';
+		like $@, qr/\ACould not parse the string: it has a NUL character, so it may be undecoded UTF-16 at \Q$0\E line \d+/,
+			'the message says there is a NUL character';
 		}
 	};
 
