@@ -58,18 +58,12 @@ sub _parse( $text, $source ) {
 	foreach my $line ( split /\n/, $text ) {
 		$number++;
 
-		if( $line =~ /^[ \t]*([^= \t;#\[](?:[^=]*[^= \t])?)[ \t]*=[ \t]*(.*[^ \t]|)/ ) {
-			( $section //= $config{''} //= {} )->{$1} = $2;
-			}
-		elsif( $line =~ /^[ \t]*(?:[;#]|\z)/ ) {
-			next;
-			}
-		elsif( $line =~ /^[ \t]*\[[ \t]*([^\] \t](?:[^\]]*[^\] \t])?)[ \t]*\][ \t]*(?:[;#]|\z)/ ) {
-			$section = $config{$1} //= {};
-			}
-		else {
-			_croak( "Syntax error at line $number of $source: '$line'" );
-			}
+		( $section //= $config{''} //= {} )->{$1} = $2, next
+			if $line =~ /^[ \t]*([^= \t;#\[](?:[^=]*[^= \t])?)[ \t]*=[ \t]*(.*[^ \t]|)/;
+		next if $line =~ /^[ \t]*(?:[;#]|\z)/;
+		$section = $config{$1} //= {}, next
+			if $line =~ /^[ \t]*\[[ \t]*([^\] \t](?:[^\]]*[^\] \t])?)[ \t]*\][ \t]*(?:[;#]|\z)/;
+		_croak( "Syntax error at line $number of $source: '$line'" );
 		}
 
 	return \%config;
