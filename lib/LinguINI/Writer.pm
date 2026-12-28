@@ -114,7 +114,8 @@ sub _merge( $data, $text ) {
 
 	my @sections;
 	foreach my $name ( sort keys %$data ) {
-		# with as many keys as the text has, none of them are new
+		# With as many keys as the text has, none are new. If one was added and
+		# another removed, _same finds it, and write dies.
 		next if $after{$name} and keys $found{$name}->%* == keys $data->{$name}->%*;
 		my $added = join '', map "$_ = $data->{$name}{$_}$eol",
 			grep ! exists $found{$name}{$_}, sort keys $data->{$name}->%*;
@@ -123,9 +124,11 @@ sub _merge( $data, $text ) {
 		push @edits, [ $at, $at, $added, 1 ] if $added ne '';
 		}
 
-	# Split the text into the parts before, in, and after each edit. If two are
-	# at the same place, the changed value stays first. This uses unpack, since
-	# each substr on decoded text can count characters from its start.
+	# Each edit is [ start, end, new text, true for new keys ]. If two are at
+	# the same place, the changed value stays first. @parts is the text before
+	# edit 0, the part that edit 0 replaces, the text before edit 1, and so on,
+	# to the text after the last edit. This uses unpack, since each substr on
+	# decoded text can count characters from its start.
 	@edits = sort { $a->[0] <=> $b->[0] } @edits;
 	my( $template, $from ) = ( '', 0 );
 	$template .= 'a' . ( $_->[0] - $from ) . 'a' . ( $_->[1] - $_->[0] ), $from = $_->[1]
@@ -134,12 +137,15 @@ sub _merge( $data, $text ) {
 
 	foreach my $i ( 0 .. $#edits ) {
 		my( $start, undef, $new, $is_added ) = $edits[$i]->@*;
+		# references into @parts, so a change to one changes the output
 		my( $before, $old, $rest ) = \@parts[ 2 * $i .. 2 * $i + 2 ];
 
 		# "a =" becomes "a = b"
-		$$old = $$old eq '' && $$before =~ /[ \t]=\z/ ? " $new" : $new, next unless $is_added;
+		$new = " $new" if ! $is_added and $$old eq '' and $$before =~ /[ \t]=\z/;
+		$$old = $new, next unless $is_added;
 
-		# new keys go after the rest of the line, or at the start of the text
+		# New keys go after the rest of the line, or at the start of the text.
+		# All of that line is in $$rest, since the next edit is on a later line.
 		$$old = $1 if $start and $$rest =~ s/\A([^\r\n]*(?:\r\n?|\n)?)//;
 		$$old .= $eol if $start and $$old !~ /[\r\n]\z/;
 		# a CR here and a blank LF line after it would become one CRLF
