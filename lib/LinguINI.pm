@@ -178,20 +178,28 @@ sub _parse( $text, $source ) {
 
 	$text =~ s/\A(?:\xEF\xBB\xBF|\x{FEFF})//;
 	$text =~ s/\r\n?/\n/g if index( $text, "\r" ) >= 0;
-	$text =~ s/[ \t][;#](?:[ \t][^\n]*)?(?=\n|\z)//g;
+	$text =~ s/[ \t][;#](?:[ \t][^\n]*)?(?=\n|\z)//g
+		if index( $text, ';' ) >= 0 or index( $text, '#' ) >= 0;
 
 	my %config;
 	my $section;
-	my $number = 0;
 
-	foreach my $line ( split /\n/, $text ) {
-		$number++;
-
+	# each match starts where the last one ended, and takes a whole line
+	while( 1 ) {
+		# a key and its value
 		( $section //= $config{+GLOBAL} //= {} )->{$1} = $2, next
-			if $line =~ /\A[ \t]*([^= \t;#\[](?:[^=]*[^= \t])?)[ \t]*=[ \t]*(.*[^ \t]|)/;
-		next if $line =~ /\A[ \t]*(?:[;#]|\z)/;
+			if $text =~ /\G[ \t]*([^= \t\n;#\[](?:[^=\n]*[^= \t\n])?)[ \t]*=[ \t]*([^\n]*[^ \t\n]|)[ \t]*(?:\n|\z)/gc;
+		# any number of blank lines and comments
+		next if $text =~ /\G(?:[ \t]*(?:[;#][^\n]*)?\n)+/gc;
+		# a section header
 		$section = $config{$1} //= {}, next
-			if $line =~ /\A[ \t]*\[[ \t]*(?!\.[ \t]*\])([^\] \t](?:[^\]]*[^\] \t])?)[ \t]*\][ \t]*(?:[;#]|\z)/;
+			if $text =~ /\G[ \t]*\[[ \t]*(?!\.[ \t]*\])([^\] \t\n](?:[^\]\n]*[^\] \t\n])?)[ \t]*\][ \t]*(?:[;#][^\n]*)?(?:\n|\z)/gc;
+		# the end, perhaps after a last line with no line ending
+		last if $text =~ /\G[ \t]*(?:[;#][^\n]*)?\z/gc;
+
+		my $start = pos( $text ) // 0;
+		my $number = 1 + substr( $text, 0, $start ) =~ tr/\n//;
+		my( $line ) = $text =~ /\G([^\n]*)/;
 		_croak( "Syntax error at line $number of $source: '$line'" );
 		}
 
