@@ -186,9 +186,10 @@ sub _parse( $text, $source ) {
 
 	# each match starts where the last one ended, and takes a whole line
 	while( 1 ) {
-		# a key and its value
+		# A key and its value. [=\0] is only ever a =, since there's no NUL. With
+		# a plain =, perl looks for one in all the text ahead before each try.
 		( $section //= $config{+GLOBAL} //= {} )->{$1} = $2, next
-			if $text =~ /\G[ \t]*([^= \t\n;#\[](?:[^=\n]*[^= \t\n])?)[ \t]*=[ \t]*([^\n]*[^ \t\n]|)[ \t]*(?:\n|\z)/gc;
+			if $text =~ /\G[ \t]*([^= \t\n;#\[](?:[^=\n]*[^= \t\n])?)[ \t]*[=\0][ \t]*([^\n]*[^ \t\n]|)[ \t]*(?:\n|\z)/gc;
 		# any number of blank lines and comments
 		next if $text =~ /\G(?:[ \t]*(?:[;#][^\n]*)?\n)+/gc;
 		# a section header

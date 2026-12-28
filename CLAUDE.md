@@ -81,6 +81,11 @@ core modules. This file is not distributed.
 * `_parse` walks the text with `\G` and takes a whole line, or a run of
   blank lines and comments, with each match. Splitting the text into lines
   first was slower. It works out a line number only for an error.
+* In a pattern with `\G`, don't require a character that can be far ahead.
+  Perl looks for it in all the text that's left before each try, so the
+  time grows with the square of the text's length. That's why `_parse`'s
+  key pattern has `[=\0]` and not `=`: text with NUL is refused first.
+  `t/long_lines.t` checks that.
 * Global keys are under `.`, the value of `GLOBAL`. `[.]` is refused, so
   nothing can collide with it.
 * `GLOBAL` is a sub with an empty prototype, so perl inlines it. The

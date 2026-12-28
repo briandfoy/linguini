@@ -9,6 +9,7 @@ use LinguINI;
 my $class = 'LinguINI';
 
 my $n = 50_000;
+my $lines = 200_000;
 
 # the outcome is the line number of the syntax error, or the data
 my @table = (
@@ -26,6 +27,11 @@ my @table = (
 	[ 'many comment markers',        'a=' . ' ;' x $n . 'x',        { '.' => { a => '' } } ],
 	[ 'semicolons with no =',        'a;' x $n,                     1 ],
 	[ 'many newlines',               "\n" x $n . 'a',               $n + 1 ],
+	# the line number shows that it read all of the lines before the error
+	[ 'many headers',                "[a long name]\n" x $lines . 'a', $lines + 1 ],
+	[ 'many headers with comments',  "[a long name] ; c\n" x $lines . 'a', $lines + 1 ],
+	[ 'headers, comments, and blank lines', "[s]\n; c\n\n" x $lines . 'a', 3 * $lines + 1 ],
+	[ 'many keys',                   "k = v\n" x $lines . 'a',      $lines + 1 ],
 	);
 
 sub dumped( $data ) {
