@@ -89,6 +89,8 @@ core modules. This file is not distributed.
 
 ## Settled decisions
 
+* A space goes between `sub` or a sub's name and its signature, as in
+  `sub get ( $self, $key )` and `sub ( $text )`.
 * `_parse` walks the text with `\G` and takes a whole line, or a run of
   blank lines and comments, with each match. Splitting the text into lines
   first was slower. It works out a line number only for an error.

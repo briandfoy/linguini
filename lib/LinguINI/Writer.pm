@@ -29,7 +29,7 @@ You may redistribute this under the terms of the Artistic License 2.0.
 
 =cut
 
-sub _set( $self, $section, $key, $value ) {
+sub _set ( $self, $section, $key, $value ) {
 	my $string = _checked( $section, $key, $value );
 	$self->{data}{$section}{$key} = $string;
 	return;
@@ -37,13 +37,13 @@ sub _set( $self, $section, $key, $value ) {
 
 # a section object doesn't know its name, and the key is checked the same
 # way in any section
-sub _set_in_section( $self, $key, $value ) {
+sub _set_in_section ( $self, $key, $value ) {
 	my $string = _checked( LinguINI::GLOBAL, $key, $value );
 	$self->{$key} = $string;
 	return;
 	}
 
-sub _write( $self, $target ) {
+sub _write ( $self, $target ) {
 	LinguINI::_croak( 'No file name' ) unless defined $target and length $target;
 	local( $!, $@, $\ );
 
@@ -88,7 +88,7 @@ sub _write( $self, $target ) {
 
 # Make the text that write writes: the text that was read, with only
 # what's needed to give it the data
-sub _merge( $data, $text ) {
+sub _merge ( $data, $text ) {
 	my $bom = $text =~ s/\A\x{FEFF}// ? "\x{FEFF}" : '';
 	my( $eol ) = $text =~ /(\r\n?|\n)/;
 	$eol //= "\n";
@@ -171,7 +171,7 @@ sub _merge( $data, $text ) {
 	}
 
 # true if the two have the same sections, keys, and strings
-sub _same( $got, $want ) {
+sub _same ( $got, $want ) {
 	return if ! ref $got or keys %$got != keys %$want;
 	foreach my $name ( keys %$want ) {
 		my( $read, $data ) = ( $got->{$name}, $want->{$name} );
@@ -182,7 +182,7 @@ sub _same( $got, $want ) {
 	}
 
 # Return the value as a string, or die if it wouldn't read back the same
-sub _checked( $section, $key, $value ) {
+sub _checked ( $section, $key, $value ) {
 	$_ //= '' foreach $section, $key;
 	LinguINI::_croak( "No value for '$key'" ) unless defined $value;
 	LinguINI::_croak( "Could not set '$key': the value is a reference" ) if ref $value;

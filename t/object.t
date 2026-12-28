@@ -16,7 +16,7 @@ my $data  = { '.' => { name => 'app' }, server => { port => 80 }, empty => {} };
 
 package MySubclass { our @ISA = ('LinguINI') }
 
-sub make_file( $content ) {
+sub make_file ( $content ) {
 	my( $fh, $path ) = tempfile( UNLINK => 1 );
 	binmode $fh;
 	print {$fh} $content;

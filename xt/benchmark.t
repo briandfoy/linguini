@@ -40,7 +40,7 @@ my @others = grep eval "require $_; 1", 'Config::Tiny', 'Config::IniFiles';
 plan skip_all => 'Config::Tiny or Config::IniFiles required for this test' unless @others;
 
 # only syntax that all three read the same way
-sub text( $lines, $keys, $comments, $value ) {
+sub text ( $lines, $keys, $comments, $value ) {
 	my @lines;
 	for( my $section = 1; @lines < $lines; $section++ ) {
 		push @lines, "[section $section]";
@@ -61,17 +61,17 @@ my @texts = (
 	{ name => '1000 lines, decoded',      text => text( 1000, 10, 0, "caf\x{E9} \x{2603}" ), decoded => 1 },
 	);
 
-sub modules_for( $row ) {
+sub modules_for ( $row ) {
 	return 'LinguINI', grep ! ( $row->{decoded} and $_ eq 'Config::IniFiles' ), @others;
 	}
 
-sub median( @numbers ) {
+sub median ( @numbers ) {
 	my @sorted = sort { $a <=> $b } @numbers;
 	return ( $sorted[ $#sorted / 2 ] + $sorted[ @sorted / 2 ] ) / 2;
 	}
 
 # the milliseconds for one call, from a sample of at least 10 ms
-sub sample( $code, $text ) {
+sub sample ( $code, $text ) {
 	my $count = 0;
 	my $start = time;
 	my $elapsed;

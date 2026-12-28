@@ -41,7 +41,7 @@ my @table = (
 
 my @decoded;
 
-sub dumped( $data ) {
+sub dumped ( $data ) {
 	local $Data::Dumper::Sortkeys = 1;
 	local $Data::Dumper::Terse    = 1;
 	local $Data::Dumper::Useqq    = 1;

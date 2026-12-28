@@ -76,7 +76,7 @@ subtest 'keeps a string' => sub {
 # the value, section, and key checks leave the data alone
 my $data = { '.' => { name => 'app' }, server => { port => 80 }, empty => {} };
 
-sub refused( $label, $message, $section, $key, $value, $by_section = 1 ) {
+sub refused ( $label, $message, $section, $key, $value, $by_section = 1 ) {
 	subtest $label => sub {
 		my $config = $class->read_string( $text );
 
@@ -95,7 +95,7 @@ sub refused( $label, $message, $section, $key, $value, $by_section = 1 ) {
 	return;
 	}
 
-sub unreadable( $key ) { return "Could not set '$key': it would not read back the same" }
+sub unreadable ( $key ) { return "Could not set '$key': it would not read back the same" }
 
 foreach my $bad ( "a\nb", "a\n", "a\rb", "a\r", "a\0b", ' a', 'a ', "\ta", "a\t",
 		'a ; b', 'a # b', 'a ;', 'a #', '; a', '# a', ';', "1\n[x]\ny=2" ) {

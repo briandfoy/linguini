@@ -14,7 +14,7 @@ local $SIG{__WARN__} = sub { push @warnings, @_ };
 my $class = 'LinguINI';
 my $dir   = tempdir( CLEANUP => 1 );
 
-sub make_file( $name, $content ) {
+sub make_file ( $name, $content ) {
 	my $path = "$dir/$name";
 	open my $fh, '>', $path or die "Could not create '$path': $!";
 	binmode $fh;
@@ -23,13 +23,13 @@ sub make_file( $name, $content ) {
 	return $path;
 	}
 
-sub open_file( $path, $mode = '<' ) {
+sub open_file ( $path, $mode = '<' ) {
 	open my $fh, $mode, $path or die "Could not open '$path': $!";
 	return $fh;
 	}
 
 # a pipe that doesn't block, so reading past what's in it fails
-sub make_pipe( $content ) {
+sub make_pipe ( $content ) {
 	pipe my $reader, my $writer or die "Could not make a pipe: $!";
 	$reader->blocking( 0 );
 	syswrite $writer, $content;
@@ -38,8 +38,8 @@ sub make_pipe( $content ) {
 
 # a handle with no file, whose good read leaves $! set
 package TiedHandle {
-	sub TIEHANDLE( $class, $text ) { return bless \$text, $class }
-	sub READLINE( $self ) {
+	sub TIEHANDLE ( $class, $text ) { return bless \$text, $class }
+	sub READLINE ( $self ) {
 		-e '/no/such/file';
 		return $$self;
 		}

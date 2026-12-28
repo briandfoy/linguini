@@ -15,7 +15,7 @@ my $class = 'LinguINI';
 my $dir   = tempdir( CLEANUP => 1 );
 my $count = 0;
 
-sub make_file( $content ) {
+sub make_file ( $content ) {
 	my $path = "$dir/" . $count++ . '.ini';
 	open my $fh, '>:raw', $path or die "Could not create '$path': $!";
 	print {$fh} $content;
@@ -23,14 +23,14 @@ sub make_file( $content ) {
 	return $path;
 	}
 
-sub slurp( $path ) {
+sub slurp ( $path ) {
 	open my $fh, '<:raw', $path or die "Could not open '$path': $!";
 	local $/;
 	return scalar readline $fh;
 	}
 
 # write to a new path and return what's there
-sub written( $config ) {
+sub written ( $config ) {
 	my $path = "$dir/" . $count++ . '.out';
 	$config->write( $path );
 	return slurp( $path );
@@ -200,13 +200,13 @@ subtest 'writes through a symlink' => sub {
 	is slurp( $path ), "a=2\n", 'the target has the new text';
 	};
 
-package ArrayPath { use overload '""' => sub( $self, @ ) { $self->[0] }, fallback => 1; }
-package ScalarPath { use overload '""' => sub( $self, @ ) { $$self }, fallback => 1; }
+package ArrayPath { use overload '""' => sub ( $self, @ ) { $self->[0] }, fallback => 1; }
+package ScalarPath { use overload '""' => sub ( $self, @ ) { $$self }, fallback => 1; }
 
 subtest 'writes to a path object' => sub {
 	my $config = $class->read_string( "a=1\n" );
 
-	foreach my $row ( [ 'ArrayPath', sub( $path ) { [ $path ] } ], [ 'ScalarPath', sub( $path ) { \$path } ] ) {
+	foreach my $row ( [ 'ArrayPath', sub ( $path ) { [ $path ] } ], [ 'ScalarPath', sub ( $path ) { \$path } ] ) {
 		my( $name, $make ) = @$row;
 		my $path = "$dir/$name.ini";
 		$config->write( bless $make->( $path ), $name );
@@ -219,7 +219,7 @@ subtest 'writes to a path object' => sub {
 	is slurp( "$temp" ), "a=1\n", 'a File::Temp object is a handle';
 	};
 
-sub open_source( $mode, $path ) {
+sub open_source ( $mode, $path ) {
 	open my $fh, $mode, $path or die "Could not open '$path': $!";
 	return $fh;
 	}
@@ -307,8 +307,8 @@ subtest 'writes to each kind of handle' => sub {
 	};
 
 package TiedOutput {
-	sub TIEHANDLE( $class, $output ) { return bless \$output, $class }
-	sub PRINT( $self, @text ) { $$$self .= join '', @text; return 1 }
+	sub TIEHANDLE ( $class, $output ) { return bless \$output, $class }
+	sub PRINT ( $self, @text ) { $$$self .= join '', @text; return 1 }
 	}
 
 subtest 'writes bytes to a tied handle' => sub {
@@ -462,12 +462,12 @@ subtest 'data that would not read back' => sub {
 
 	# changing a section object's hash isn't supported, but it gets past set
 	foreach my $row (
-		[ 'a newline that adds a key',   sub( $s ) { $s->{a} = "1\nb = 2" } ],
-		[ 'a newline that adds a section', sub( $s ) { $s->{a} = "1\n[t]" } ],
-		[ 'a comment in a value',        sub( $s ) { $s->{a} = '1 ; c' } ],
-		[ 'a deleted key',               sub( $s ) { delete $s->{a} } ],
-		[ 'a different key',             sub( $s ) { delete $s->{a}; $s->{b} = '1' } ],
-		[ 'a reference',                 sub( $s ) { $s->{a} = [] } ],
+		[ 'a newline that adds a key',   sub ( $s ) { $s->{a} = "1\nb = 2" } ],
+		[ 'a newline that adds a section', sub ( $s ) { $s->{a} = "1\n[t]" } ],
+		[ 'a comment in a value',        sub ( $s ) { $s->{a} = '1 ; c' } ],
+		[ 'a deleted key',               sub ( $s ) { delete $s->{a} } ],
+		[ 'a different key',             sub ( $s ) { delete $s->{a}; $s->{b} = '1' } ],
+		[ 'a reference',                 sub ( $s ) { $s->{a} = [] } ],
 		) {
 		my( $label, $change ) = @$row;
 		my $config = $class->read_string( "[s]\na=1\n" );
@@ -607,8 +607,8 @@ subtest 'many changes to decoded text' => sub {
 	my $n = 25_000;
 
 	foreach my $row (
-		[ 'changed values', join( '', map "k$_ = \x{263A}\n", 1 .. $n ), sub( $i ) { '.', "k$i", 'new' } ],
-		[ 'new keys',       join( '', map "[s$_]\na=\x{263A}\n", 1 .. $n ), sub( $i ) { "s$i", 'b', 'new' } ],
+		[ 'changed values', join( '', map "k$_ = \x{263A}\n", 1 .. $n ), sub ( $i ) { '.', "k$i", 'new' } ],
+		[ 'new keys',       join( '', map "[s$_]\na=\x{263A}\n", 1 .. $n ), sub ( $i ) { "s$i", 'b', 'new' } ],
 		) {
 		my( $label, $text, $change ) = @$row;
 		my $config = $class->read_string( $text );

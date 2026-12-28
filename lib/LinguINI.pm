@@ -104,7 +104,7 @@ read fails partway, it dies, and never parses just the part it got.
 
 =cut
 
-sub read_file( $class, $path = undef ) {
+sub read_file ( $class, $path = undef ) {
 	_croak( 'No file name' ) unless defined $path and length $path;
 
 	local $!;
@@ -140,7 +140,7 @@ parses just the part it got.
 
 =cut
 
-sub read_fh( $class, $fh = undef ) {
+sub read_fh ( $class, $fh = undef ) {
 	local( $!, $@ );
 	require Scalar::Util;
 	_croak( 'Not an open filehandle' ) unless defined Scalar::Util::openhandle( $fh );
@@ -174,13 +174,13 @@ It dies if C<$text> is undefined.
 
 =cut
 
-sub read_string( $class, $text = undef ) {
+sub read_string ( $class, $text = undef ) {
 	_croak( 'No text to parse' ) unless defined $text;
 	return bless { data => _parse( $text, 'the string' ), text => $text }, $class;
 	}
 
 # the rest of the handle, or die if reading fails
-sub _slurp( $fh, $name ) {
+sub _slurp ( $fh, $name ) {
 	local $/;
 	$! = 0;
 	my $text = readline $fh;
@@ -189,7 +189,7 @@ sub _slurp( $fh, $name ) {
 	return $text // '';
 	}
 
-sub _parse( $text, $source ) {
+sub _parse ( $text, $source ) {
 	_croak( "Could not parse $source: it has a NUL character, so it may be undecoded UTF-16" )
 		if index( $text, "\0" ) >= 0;
 
@@ -225,7 +225,7 @@ sub _parse( $text, $source ) {
 	return \%config;
 	}
 
-sub _croak( $message ) {
+sub _croak ( $message ) {
 	local $!;  # loading Carp changes it
 	require Carp;
 	Carp::croak( $message );
@@ -290,18 +290,18 @@ key or section name is a reference.
 
 =cut
 
-sub set( $self, $section = undef, $key = undef, $value = undef ) {
+sub set ( $self, $section = undef, $key = undef, $value = undef ) {
 	_load_writer();
 	return LinguINI::Writer::_set( $self, $section, $key, $value );
 	}
 
-sub LinguINI::Section::set( $self, $key = undef, $value = undef ) {
+sub LinguINI::Section::set ( $self, $key = undef, $value = undef ) {
 	_load_writer();
 	return LinguINI::Writer::_set_in_section( $self, $key, $value );
 	}
 
 # the code for set and write is compiled only when one of them is called
-sub _load_writer() {
+sub _load_writer () {
 	local( $!, $@ );
 	require LinguINI::Writer;
 	return;
@@ -377,7 +377,7 @@ reason.
 
 =cut
 
-sub write( $self, $target = undef ) {
+sub write ( $self, $target = undef ) {
 	_load_writer();
 	return LinguINI::Writer::_write( $self, $target );
 	}
@@ -405,7 +405,7 @@ as the section for a global key.
 
 =cut
 
-sub get( $self, $section, $key ) {
+sub get ( $self, $section, $key ) {
 	return $self->{data}{$section} && $self->{data}{$section}{$key};
 	}
 
@@ -416,7 +416,7 @@ as C<< get( LinguINI->GLOBAL, $key ) >>.
 
 =cut
 
-sub global( $self, $key ) {
+sub global ( $self, $key ) {
 	return $self->get( GLOBAL, $key );
 	}
 
@@ -441,11 +441,11 @@ there are none. A section with no keys still has an object.
 
 =cut
 
-sub section( $self, $name ) {
+sub section ( $self, $name ) {
 	return $self->{data}{$name} && bless $self->{data}{$name}, 'LinguINI::Section';
 	}
 
-sub LinguINI::Section::get( $self, $key ) {
+sub LinguINI::Section::get ( $self, $key ) {
 	return $self->{$key};
 	}
 
@@ -456,7 +456,7 @@ In scalar context, returns the number of names in the list.
 
 =cut
 
-sub sections( $self ) {
+sub sections ( $self ) {
 	my @names = sort grep $_ ne GLOBAL, keys $self->{data}->%*;
 	return @names;
 	}
@@ -469,7 +469,7 @@ it came from.
 
 =cut
 
-sub as_hash( $self ) {
+sub as_hash ( $self ) {
 	return +{ map +( $_ => { $self->{data}{$_}->%* } ), keys $self->{data}->%* };
 	}
 
