@@ -31,6 +31,12 @@ subtest 'gets values' => sub {
 	is_deeply [ $config->sections ], [ qw(empty server) ], 'sections are sorted, without the global key';
 	};
 
+subtest 'counts sections in scalar context' => sub {
+	is scalar( $class->read_string( $text )->sections ), 2, 'the global keys aren\'t counted';
+	is scalar( $class->read_string( "a=1\n" )->sections ), 0, 'only global keys';
+	is scalar( $class->read_string( '' )->sections ), 0, 'nothing at all';
+	};
+
 subtest 'things that aren\'t there' => sub {
 	my $config = $class->read_string( $text );
 

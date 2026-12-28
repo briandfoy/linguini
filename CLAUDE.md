@@ -36,8 +36,9 @@ distributed.
 * The object is a hash with `data`, the hash of hashes, and `text`,
   exactly what was read, with its byte order mark, comments, and line
   endings.
-* Getting something that isn't there returns `undef`, and never warns,
-  dies, or creates it.
+* Getting something that isn't there returns `undef`, and never dies or
+  creates it. It doesn't warn either, except for an undefined name, which
+  does warn, since that's a mistake in the caller's code.
 * `as_hash` returns a new, unblessed copy of the data.
 * Every input gives the right answer or a clear error, never a silent
   guess.
