@@ -63,6 +63,12 @@ my @table = (
 	[ 'a set to the same value', "a =1 # c\nb =\n", [ [ '.', 'a', '1' ], [ '.', 'b', '' ] ], "a =1 # c\nb =\n" ],
 	[ 'a value after an unspaced =', "a =1\n", [ [ '.', 'a', '2' ] ], "a =2\n" ],
 	[ 'the last repeated key', "a=1\na=2\n", [ [ '.', 'a', '3' ] ], "a=1\na=3\n" ],
+	[ 'an earlier repeated key stays', "a=1\na=2\nb=3\n", [ [ '.', 'b', '4' ] ], "a=1\na=2\nb=4\n" ],
+	[ 'comments that look like keys', "; x ; a = 1\n[s] ; a = 2\na=3 ; a = 4\n", [ [ 's', 'a', '5' ] ],
+		"; x ; a = 1\n[s] ; a = 2\na=5 ; a = 4\n" ],
+	[ 'a changed value and a new key after it', "[s]\r\na = 1 ; c\r\n\r\n; d\r\n", [ [ 's', 'a', '2' ], [ 's', 'b', '3' ] ],
+		"[s]\r\na = 2 ; c\r\nb = 3\r\n\r\n; d\r\n" ],
+	[ 'a new key after an empty value at the end', 'a=', [ [ '.', 'a', '1' ], [ '.', 'b', '2' ] ], "a=1\nb = 2\n" ],
 	[ 'the last key in a repeated section', "[s]\na=1\n[t]\n[s]\na=2\n", [ [ 's', 'a', '3' ] ],
 		"[s]\na=1\n[t]\n[s]\na=3\n" ],
 	[ 'a key only in the first of a repeated section', "[s]\na=1\n[s]\nb=2\n", [ [ 's', 'a', '3' ] ],
@@ -364,6 +370,8 @@ subtest 'data that would not read back' => sub {
 		[ 'a newline that adds a section', sub( $s ) { $s->{a} = "1\n[t]" } ],
 		[ 'a comment in a value',        sub( $s ) { $s->{a} = '1 ; c' } ],
 		[ 'a deleted key',               sub( $s ) { delete $s->{a} } ],
+		[ 'a different key',             sub( $s ) { delete $s->{a}; $s->{b} = '1' } ],
+		[ 'a reference',                 sub( $s ) { $s->{a} = [] } ],
 		) {
 		my( $label, $change ) = @$row;
 		my $config = $class->read_string( "[s]\na=1\n" );
@@ -491,6 +499,23 @@ subtest 'long lines' => sub {
 		$config->set( "new $_", 'a', 1 ) foreach 1 .. 100;
 		my $start = time;
 		written( $config );
+		cmp_ok time - $start, '<', 2, "writing $label finishes quickly";
+		}
+	};
+
+subtest 'many changes to decoded text' => sub {
+	my $n = 25_000;
+
+	foreach my $row (
+		[ 'changed values', join( '', map "k$_ = \x{263A}\n", 1 .. $n ), sub( $i ) { '.', "k$i", 'new' } ],
+		[ 'new keys',       join( '', map "[s$_]\na=\x{263A}\n", 1 .. $n ), sub( $i ) { "s$i", 'b', 'new' } ],
+		) {
+		my( $label, $text, $change ) = @$row;
+		my $config = $class->read_string( $text );
+		$config->set( $change->( $_ ) ) foreach 1 .. $n;
+		open my $fh, '>:encoding(UTF-8)', \my $output or die "Could not open the string: $!";
+		my $start = time;
+		$config->write( $fh );
 		cmp_ok time - $start, '<', 2, "writing $label finishes quickly";
 		}
 	};

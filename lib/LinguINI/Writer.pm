@@ -87,47 +87,65 @@ sub _merge( $data, $text ) {
 	my( $eol ) = $text =~ /(\r\n?|\n)/;
 	$eol //= "\n";
 
-	# the first element is the byte order mark, and the rest are lines with
-	# their endings
-	my @lines = ( $bom, $text =~ /[^\r\n]*(?:\r\n?|\n)|[^\r\n]+/g );
+	# A copy to search, where each CR is a newline and a comment after a value
+	# is on its own line. Every position in it is the same as in the text.
+	my $lines = $text =~ tr/\r/\n/r;
+	$lines =~ s/[ \t](?=[;#](?:[ \t\n]|\z))/\n/g
+		if index( $lines, ';' ) >= 0 or index( $lines, '#' ) >= 0;
 
-	# where each key's value is, and the line to add new keys after. These
-	# patterns have to agree with the ones in _parse.
+	# %found has 0 for each key with the right value, or the start and end of
+	# the old value, and the new one. The last one of a repeated key decides.
+	# New keys go on the line after the position in %after. The pattern has to
+	# agree with the ones in _parse.
 	my( %found, %after );
 	my $section = LinguINI::GLOBAL;
-	foreach my $i ( 1 .. $#lines ) {
-		my $line = $lines[$i] =~ s/[\r\n]+\z//r;
-		$line =~ s/[ \t][;#](?:[ \t].*)?\z//;
-
-		$found{$section}{$1} = [ $section, $1, $i, $-[2], $+[2], $2 ], $after{$section} = $i, next
-			if $line =~ /\A[ \t]*([^= \t;#\[](?:[^=]*[^= \t])?)[ \t]*=[ \t]*(.*[^ \t]|)/;
-		$after{$section = $1} = $i
-			if $line =~ /\A[ \t]*\[[ \t]*([^\]]*[^\] \t])/;
+	while( $lines =~ /^[ \t]*(?:
+			([^= \t\n;#\[](?:[^=\n]*[^= \t\n])?)[ \t]*=[ \t]*([^\n]*[^ \t\n]|)
+			|
+			\[[ \t]*([^\]\n]*[^\] \t\n])
+			)/gmx ) {
+		$after{ $section = $3 } = pos $lines, next if defined $3;
+		$found{$section}{$1} = $2 eq $data->{$section}{$1} ? 0
+			: [ pos( $lines ) - length $2, pos $lines, $data->{$section}{$1} ];
+		$after{$section} = pos $lines;
 		}
 
-	foreach my $value ( map values %$_, values %found ) {
-		my( $name, $key, $i, $start, $end, $old ) = @$value;
-		my $new = $data->{$name}{$key};
-		next if $new eq $old;
-		$new = " $new" if $old eq '' and substr( $lines[$i], 0, $start ) =~ /[ \t]=\z/;
-		substr $lines[$i], $start, $end - $start, $new;
-		}
+	my @edits = grep ref, map values %$_, values %found;
 
 	my @sections;
 	foreach my $name ( sort keys %$data ) {
 		my $added = join '', map "$_ = $data->{$name}{$_}$eol",
 			grep ! exists $found{$name}{$_}, sort keys $data->{$name}->%*;
-		my $i = $after{$name} // ( $name eq LinguINI::GLOBAL ? 0 : undef );
-		push( @sections, "[$name]$eol$added" ), next unless defined $i;
-		next if $added eq '';
-
-		$lines[$i] .= $eol if $i and $lines[$i] !~ /[\r\n]\z/;
-		# a CR here and a blank LF line after it would become one CRLF
-		$added .= "\n" if $eol eq "\r" and ( $lines[ $i + 1 ] // '' ) =~ /\A\n/;
-		$lines[$i] .= $added;
+		my $at = $after{$name} // ( $name eq LinguINI::GLOBAL ? 0 : undef );
+		push( @sections, "[$name]$eol$added" ), next unless defined $at;
+		push @edits, [ $at, $at, $added, 1 ] if $added ne '';
 		}
 
-	my $output = join '', @lines;
+	# Split the text into the parts before, in, and after each edit. If two are
+	# at the same place, the changed value stays first. This uses unpack, since
+	# each substr on decoded text can count characters from its start.
+	@edits = sort { $a->[0] <=> $b->[0] } @edits;
+	my( $template, $from ) = ( '', 0 );
+	$template .= 'a' . ( $_->[0] - $from ) . 'a' . ( $_->[1] - $_->[0] ), $from = $_->[1]
+		foreach @edits;
+	my @parts = unpack $template . 'a*', $text;
+
+	foreach my $i ( 0 .. $#edits ) {
+		my( $start, undef, $new, $is_added ) = $edits[$i]->@*;
+		my( $before, $old, $rest ) = \@parts[ 2 * $i .. 2 * $i + 2 ];
+
+		# "a =" becomes "a = b"
+		$$old = $$old eq '' && $$before =~ /[ \t]=\z/ ? " $new" : $new, next unless $is_added;
+
+		# new keys go after the rest of the line, or at the start of the text
+		$$old = $1 if $start and $$rest =~ s/\A([^\r\n]*(?:\r\n?|\n)?)//;
+		$$old .= $eol if $start and $$old !~ /[\r\n]\z/;
+		# a CR here and a blank LF line after it would become one CRLF
+		$new .= "\n" if $eol eq "\r" and $$rest =~ /\A\n/;
+		$$old .= $new;
+		}
+
+	my $output = join '', $bom, @parts;
 	return $output unless @sections;
 
 	# new sections go after a blank line, unless there's nothing before them
