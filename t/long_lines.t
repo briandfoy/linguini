@@ -21,9 +21,9 @@ my @table = (
 	[ 'a key with spaces',           'a ' x $n,                     1 ],
 	[ 'a gap inside a key',          'a' . ' ' x $n . 'b',          1 ],
 	[ 'leading spaces',              ' ' x $n . 'a',                1 ],
-	[ 'spaces before a value',       'a=' . ' ' x $n . 'b',         { '' => { a => 'b' } } ],
-	[ 'many semicolons in a value',  'a=' . ' ;x' x $n,             { '' => { a => ';x' . ' ;x' x ( $n - 1 ) } } ],
-	[ 'many comment markers',        'a=' . ' ;' x $n . 'x',        { '' => { a => '' } } ],
+	[ 'spaces before a value',       'a=' . ' ' x $n . 'b',         { '.' => { a => 'b' } } ],
+	[ 'many semicolons in a value',  'a=' . ' ;x' x $n,             { '.' => { a => ';x' . ' ;x' x ( $n - 1 ) } } ],
+	[ 'many comment markers',        'a=' . ' ;' x $n . 'x',        { '.' => { a => '' } } ],
 	[ 'semicolons with no =',        'a;' x $n,                     1 ],
 	[ 'many newlines',               "\n" x $n . 'a',               $n + 1 ],
 	);
@@ -45,7 +45,7 @@ foreach my $row ( @table ) {
 		my $error  = $@;
 		cmp_ok time - $start, '<', 2, 'parsing finishes quickly';
 
-		my $got = $config ? dumped( $config )
+		my $got = $config ? dumped( $config->as_hash )
 			: $error =~ /\A(Syntax error at line \d+ of the string)/ ? $1
 			: $error;
 

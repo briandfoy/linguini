@@ -12,6 +12,7 @@ t/errors.t
 t/input.t
 t/load.t
 t/long_lines.t
+t/object.t
 t/pod.t
 t/pod_coverage.t
 t/syntax.t

@@ -5,3 +5,4 @@ syntax.t
 errors.t
 long_lines.t
 input.t
+object.t

@@ -16,6 +16,9 @@ my @table = (
 	[ 'text after a header',      "[s] x\n",                   1,    '[s] x' ],
 	[ 'a header with a value',    "[s]=1\n",                   1,    '[s]=1' ],
 	[ 'a bracket in a header',    "[a]b]\n",                   1,    '[a]b]' ],
+	[ 'the global key',           "[.]\n",                     1,    '[.]' ],
+	[ 'a padded global key',      "a=1\n[ . ]\n",              2,    '[ . ]' ],
+	[ 'a commented global key',   "[.] ; c\n",                 1,    '[.]' ],
 	[ 'a comment hiding the =',   "key ; b=1\n",               1,    'key' ],
 	[ 'lines after CRLFs',        "a=1\r\n\r\nabc\r\n",        3,    'abc' ],
 	);
@@ -47,7 +50,7 @@ subtest 'undecoded UTF-16' => sub {
 	};
 
 subtest 'a UTF-16 mark with no NUL' => sub {
-	is_deeply $class->read_string( "\xFF\xFE=1\n" ), { '' => { "\xFF\xFE" => 1 } },
+	is_deeply $class->read_string( "\xFF\xFE=1\n" )->as_hash, { '.' => { "\xFF\xFE" => 1 } },
 		'the bytes are a key';
 	};
 

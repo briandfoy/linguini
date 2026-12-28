@@ -1,7 +1,8 @@
 # LinguINI
 
-A lean INI file reader for Perl. It reads INI text into a plain hash of
-hashes and uses only core modules. This file is not distributed.
+A lean INI file reader for Perl. It reads INI text into an object that
+gets each part, and uses only core modules. This file is not
+distributed.
 
 ## Layout
 
@@ -30,7 +31,14 @@ hashes and uses only core modules. This file is not distributed.
 ## Behavior to preserve
 
 * The three class methods, `read_file`, `read_string`, and
-  `read_handle`, return a plain, unblessed hash of hashes, or die.
+  `read_handle`, return an object of the class they're called on, or
+  die.
+* The object is a hash with `data`, the hash of hashes, and `text`,
+  exactly what was read, with its byte order mark, comments, and line
+  endings.
+* Getting something that isn't there returns `undef`, and never warns,
+  dies, or creates it.
+* `as_hash` returns a new, unblessed copy of the data.
 * Every input gives the right answer or a clear error, never a silent
   guess.
 * A read that fails partway dies with the system's error. The module
@@ -46,8 +54,16 @@ hashes and uses only core modules. This file is not distributed.
 
 * It parses with a line loop. That's the plainest code, and line numbers
   for errors come free. A single regex was a little faster.
-* Global keys are under the empty string. No section can have that name,
-  so nothing can collide with it.
+* Global keys are under `.`, the value of `GLOBAL`. `[.]` is refused, so
+  nothing can collide with it.
+* `GLOBAL` is a sub with an empty prototype, so perl inlines it. The
+  `constant` module would load other modules.
+* The class methods' result is an object, so callers ask it for each part
+  and don't depend on how it's stored.
+* `section` blesses the section's hash when it's called. Blessing each
+  one during the parse made parsing up to 2.5% slower.
+* `LinguINI::Section::get` is in the same file, with no `package` block,
+  which would be another scope.
 * There are no options, not even for the encoding. Callers decode by
   opening the file with a layer and using `read_handle`.
 * The module starts with `use v5.36` instead of `use strict` and

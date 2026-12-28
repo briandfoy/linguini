@@ -47,13 +47,13 @@ package TiedHandle {
 
 subtest 'reads a file' => sub {
 	my $path = make_file( 'plain.ini', "a=1\r\n[s]\r\nb=2\r\n" );
-	is_deeply $class->read_file( $path ), { '' => { a => 1 }, s => { b => 2 } },
+	is_deeply $class->read_file( $path )->as_hash, { '.' => { a => 1 }, s => { b => 2 } },
 		'the config is right';
 	};
 
 subtest 'reads bytes' => sub {
 	my $path  = make_file( 'bytes.ini', "a=\xC3\xA9\n" );
-	my $value = $class->read_file( $path )->{''}{a};
+	my $value = $class->read_file( $path )->global( 'a' );
 	is $value, "\xC3\xA9", 'the value is the bytes in the file';
 	is length $value, 2, 'the value has two characters';
 	};
@@ -61,7 +61,7 @@ subtest 'reads bytes' => sub {
 subtest 'reads decoded text' => sub {
 	my $path  = make_file( 'decoded.ini', "a=\xC3\xA9\n" );
 	my $fh    = open_file( $path, '<:encoding(UTF-8)' );
-	my $value = $class->read_handle( $fh )->{''}{a};
+	my $value = $class->read_handle( $fh )->global( 'a' );
 	is $value, "\xE9", 'the value is decoded';
 	is length $value, 1, 'the value has one character';
 	};
@@ -69,7 +69,7 @@ subtest 'reads decoded text' => sub {
 subtest 'reads from the current line' => sub {
 	my $fh = open_file( make_file( 'current.ini', "a=1\nb=2\n" ) );
 	my $first = <$fh>;
-	is_deeply $class->read_handle( $fh ), { '' => { b => 2 } },
+	is_deeply $class->read_handle( $fh )->as_hash, { '.' => { b => 2 } },
 		'only the rest of the file is read';
 	};
 
@@ -82,40 +82,40 @@ subtest 'leaves the handle open' => sub {
 subtest 'reads other kinds of handles' => sub {
 	my $content  = "a=1\n";
 	my $path     = make_file( 'kinds.ini', $content );
-	my $expected = { '' => { a => 1 } };
+	my $expected = { '.' => { a => 1 } };
 
 	my $object = IO::File->new( $path, 'r' ) or die "Could not open '$path': $!";
-	is_deeply $class->read_handle( $object ), $expected, 'an IO::File object';
+	is_deeply $class->read_handle( $object )->as_hash, $expected, 'an IO::File object';
 
 	open GLOB_HANDLE, '<', $path or die "Could not open '$path': $!";
-	is_deeply $class->read_handle( *GLOB_HANDLE ), $expected, 'a glob';
+	is_deeply $class->read_handle( *GLOB_HANDLE )->as_hash, $expected, 'a glob';
 	close GLOB_HANDLE;
 
 	open my $memory, '<', \$content or die "Could not open the string: $!";
-	is_deeply $class->read_handle( $memory ), $expected, 'an in-memory handle';
+	is_deeply $class->read_handle( $memory )->as_hash, $expected, 'an in-memory handle';
 	};
 
 subtest 'allows empty input' => sub {
 	my $path = make_file( 'empty.ini', '' );
-	is_deeply $class->read_file( $path ), {}, 'an empty file';
-	is_deeply $class->read_handle( open_file( $path ) ), {}, 'a handle to an empty file';
+	is_deeply $class->read_file( $path )->as_hash, {}, 'an empty file';
+	is_deeply $class->read_handle( open_file( $path ) )->as_hash, {}, 'a handle to an empty file';
 
 	my $fh = open_file( make_file( 'finished.ini', "a=1\n" ) );
 	my @lines = <$fh>;
-	is_deeply $class->read_handle( $fh ), {}, 'a handle already read to the end';
-	is_deeply $class->read_handle( $fh ), {}, 'the same handle again';
+	is_deeply $class->read_handle( $fh )->as_hash, {}, 'a handle already read to the end';
+	is_deeply $class->read_handle( $fh )->as_hash, {}, 'the same handle again';
 	};
 
 subtest 'ignores the caller\'s $/' => sub {
 	my $path     = make_file( 'separator.ini', "a=1\n\n[s]\nb=2\n" );
-	my $expected = { '' => { a => 1 }, s => { b => 2 } };
+	my $expected = { '.' => { a => 1 }, s => { b => 2 } };
 
 	foreach my $row ( [ 'paragraph mode', '' ], [ 'one-byte records', \1 ] ) {
 		my( $label, $separator ) = @$row;
 		local $/ = $separator;
 
-		is_deeply $class->read_file( $path ), $expected, "read_file in $label";
-		is_deeply $class->read_handle( open_file( $path ) ), $expected, "read_handle in $label";
+		is_deeply $class->read_file( $path )->as_hash, $expected, "read_file in $label";
+		is_deeply $class->read_handle( open_file( $path ) )->as_hash, $expected, "read_handle in $label";
 		is $/, $separator, "\$/ is unchanged after $label";
 		}
 	};
@@ -232,7 +232,7 @@ subtest 'a read that fails part way' => sub {
 subtest 'reads a whole pipe' => sub {
 	my( $reader, $writer ) = make_pipe( "a=1\nb=2\n" );
 	close $writer;
-	is_deeply $class->read_handle( $reader ), { '' => { a => 1, b => 2 } },
+	is_deeply $class->read_handle( $reader )->as_hash, { '.' => { a => 1, b => 2 } },
 		'the config is right';
 	};
 
@@ -240,7 +240,7 @@ subtest 'reads a tied handle that leaves $! set' => sub {
 	tie *TIED, 'TiedHandle', "a=1\n";
 	my $config = eval { $class->read_handle( \*TIED ) };
 	is $@, '', 'read_handle lives';
-	is_deeply $config, { '' => { a => 1 } }, 'the config is right';
+	is_deeply eval { $config->as_hash }, { '.' => { a => 1 } }, 'the config is right';
 	untie *TIED;
 	};
 

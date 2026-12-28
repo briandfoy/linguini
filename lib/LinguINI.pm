@@ -3,6 +3,8 @@ use v5.36;
 
 our $VERSION = '0.001_01';
 
+sub GLOBAL :prototype() { '.' }
+
 =encoding utf8
 
 =head1 NAME
@@ -19,8 +21,11 @@ LinguINI - A lean INI file reader
 	my $from_string = LinguINI->read_string( $text );
 	my $from_handle = LinguINI->read_handle( $fh );
 
-	my $name = $config->{''}{name};        # global key
-	my $port = $config->{server}{port};
+	my $name = $config->global( 'name' );  # global key
+	my $port = $config->get( 'server', 'port' );
+	my $same = $config->section( 'server' )->get( 'port' );
+
+	my $hash = $config->as_hash;           # a plain hash of hashes
 
 =head1 DESCRIPTION
 
@@ -34,16 +39,24 @@ A file like this:
 	[server]
 	port = 8080
 
-gives you a plain hash of hashes:
+gives you an object that gets each part:
+
+	$config->global( 'name' );           # 'example'
+	$config->get( 'server', 'port' );    # '8080'
+	$config->sections;                   # ( 'server' )
+
+Keys that come before any section are global. They're in the section
+named C<.>, which is the value of C<GLOBAL>. No section in a file can
+use that name.
+
+The C<as_hash> method gives you the same data as a plain hash of hashes:
 
 	{
-	''     => { name => 'example' },
+	'.'    => { name => 'example' },
 	server => { port => '8080' },
 	}
 
-Keys that come before any section are global. They're under the empty
-string, which no section can use as its name. That entry is there only
-if the file has global keys.
+The C<.> entry is there only if the file has global keys.
 
 LinguINI only reads. It has no options, and it doesn't write files,
 keep the order of sections or keys, interpolate values, include other
@@ -51,9 +64,10 @@ files, read here-documents, continue lines, or give values types.
 
 =head1 METHODS
 
-All three are class methods. Each one returns a plain, unblessed hash
-of hashes, so a value is at C<< $config->{$section}{$key} >>. Input with
-no sections or keys gives an empty hash.
+=head2 Reading
+
+These three are class methods. Each one returns an object. Input with
+no sections or keys gives an object with nothing in it.
 
 They never guess. They die on the first line they can't parse, with the
 line number, the source, and the text of that line, and the message
@@ -71,7 +85,7 @@ is probably UTF-16 that nobody has decoded. See L</DECODING TEXT>.
 
 =item read_file( $path )
 
-Reads the file at C<$path> and returns its hash. The values are bytes,
+Reads the file at C<$path> and returns its object. The values are bytes,
 just as they are in the file.
 
 It dies if there's no file name (C<$path> is undefined or empty), or if
@@ -92,13 +106,14 @@ sub read_file( $class, $path = undef ) {
 	my $error = $!;
 	_croak( "Could not read '$path': $error" ) if $error and ( ! defined $text or $fh->error > 0 );
 
-	return _parse( $text // '', $path );
+	$text //= '';
+	return bless { data => _parse( $text, $path ), text => $text }, $class;
 	}
 
 =item read_handle( $fh )
 
-Reads from the current position of C<$fh> to the end, returns the hash,
-and leaves the handle open. It takes any open filehandle, including an
+Reads from the current position of C<$fh> to the end, returns the
+object, and leaves the handle open. It takes any open filehandle, including an
 L<IO::File> object, a glob such as C<*STDIN>, and a tied handle. A tied
 handle gets one C<READLINE> call with C<$/> undefined, and has to return
 all of its text then. Your own setting of C<$/> doesn't matter.
@@ -122,12 +137,13 @@ sub read_handle( $class, $fh = undef ) {
 	my $error = $!;
 	_croak( "Could not read the filehandle: $error" ) if $error and ( ! defined $text or $fh->error > 0 );
 
-	return _parse( $text // '', 'the filehandle' );
+	$text //= '';
+	return bless { data => _parse( $text, 'the filehandle' ), text => $text }, $class;
 	}
 
 =item read_string( $text )
 
-Parses C<$text> and returns its hash. Your string doesn't change.
+Parses C<$text> and returns its object. Your string doesn't change.
 
 It dies if C<$text> is undefined.
 
@@ -135,7 +151,7 @@ It dies if C<$text> is undefined.
 
 sub read_string( $class, $text = undef ) {
 	_croak( 'No text to parse' ) unless defined $text;
-	return _parse( $text, 'the string' );
+	return bless { data => _parse( $text, 'the string' ), text => $text }, $class;
 	}
 
 sub _parse( $text, $source ) {
@@ -153,11 +169,11 @@ sub _parse( $text, $source ) {
 	foreach my $line ( split /\n/, $text ) {
 		$number++;
 
-		( $section //= $config{''} //= {} )->{$1} = $2, next
+		( $section //= $config{+GLOBAL} //= {} )->{$1} = $2, next
 			if $line =~ /^[ \t]*([^= \t;#\[](?:[^=]*[^= \t])?)[ \t]*=[ \t]*(.*[^ \t]|)/;
 		next if $line =~ /^[ \t]*(?:[;#]|\z)/;
 		$section = $config{$1} //= {}, next
-			if $line =~ /^[ \t]*\[[ \t]*([^\] \t](?:[^\]]*[^\] \t])?)[ \t]*\][ \t]*(?:[;#]|\z)/;
+			if $line =~ /^[ \t]*\[[ \t]*(?!\.[ \t]*\])([^\] \t](?:[^\]]*[^\] \t])?)[ \t]*\][ \t]*(?:[;#]|\z)/;
 		_croak( "Syntax error at line $number of $source: '$line'" );
 		}
 
@@ -167,6 +183,85 @@ sub _parse( $text, $source ) {
 sub _croak( $message ) {
 	require Carp;
 	Carp::croak( $message );
+	}
+
+=back
+
+=head2 Getting values
+
+Getting something that isn't there returns C<undef>, and doesn't add it.
+
+=over 4
+
+=item GLOBAL
+
+The constant C<.>, which is the name of the section that has the global
+keys. Call it as C<< LinguINI->GLOBAL >>.
+
+=item get( $section, $key )
+
+Returns the value of C<$key> in C<$section>, or C<undef>. Use C<GLOBAL>
+as the section for a global key.
+
+=cut
+
+sub get( $self, $section, $key ) {
+	return $self->{data}{$section} && $self->{data}{$section}{$key};
+	}
+
+=item global( $key )
+
+Returns the value of the global key C<$key>, or C<undef>. It's the same
+as C<< get( LinguINI->GLOBAL, $key ) >>.
+
+=cut
+
+sub global( $self, $key ) {
+	return $self->get( GLOBAL, $key );
+	}
+
+=item section( $name )
+
+Returns an object for the section C<$name>, or C<undef> if there's no
+such section. The section object has one method:
+
+	my $port = $config->section( 'server' )->get( 'port' );
+
+Its C<get( $key )> returns the value, or C<undef>.
+
+C<section( LinguINI->GLOBAL )> is the global keys, and is C<undef> if
+there are none. A section with no keys still has an object.
+
+=cut
+
+sub section( $self, $name ) {
+	return $self->{data}{$name} && bless $self->{data}{$name}, 'LinguINI::Section';
+	}
+
+sub LinguINI::Section::get( $self, $key ) {
+	return $self->{$key};
+	}
+
+=item sections
+
+Returns the list of section names, sorted. C<GLOBAL> isn't in the list.
+
+=cut
+
+sub sections( $self ) {
+	return sort grep $_ ne GLOBAL, keys $self->{data}->%*;
+	}
+
+=item as_hash
+
+Returns a new, plain hash of hashes, with the global keys under C<.>.
+Nothing in it is an object, and changing it doesn't change the object
+it came from.
+
+=cut
+
+sub as_hash( $self ) {
+	return +{ map +( $_ => { $self->{data}{$_}->%* } ), keys $self->{data}->%* };
 	}
 
 =back
@@ -192,6 +287,7 @@ sub _croak( $message ) {
 	key (with no "=")            error
 	= value                      error
 	[]    [name    [a]b]         error
+	[.]                          error, since "." is for global keys
 	[name] text                  error
 
 =over 4
@@ -257,8 +353,8 @@ LinguINI isn't a drop-in replacement for L<Config::Tiny>:
 
 =item *
 
-Global keys are under C<''>, not C<_>. A C<[_]> section is an ordinary
-section.
+Global keys are in the section named C<.>, not C<_>. A C<[_]> section is
+an ordinary section, and C<[.]> is an error.
 
 =item *
 
@@ -266,7 +362,8 @@ It dies on errors instead of returning C<undef> and setting C<errstr>.
 
 =item *
 
-It returns a plain hash instead of an object.
+You get values with methods such as C<get>, not from the object's hash.
+The C<as_hash> method gives you a plain hash.
 
 =item *
 
