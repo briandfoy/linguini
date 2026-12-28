@@ -8,6 +8,9 @@ use LinguINI;
 
 my $class = 'LinguINI';
 
+my @warnings;
+local $SIG{__WARN__} = sub { push @warnings, @_ };
+
 my $n = 50_000;
 my $lines = 200_000;
 
@@ -28,6 +31,8 @@ my @table = (
 	[ 'semicolons with no =',        'a;' x $n,                     1 ],
 	[ 'many newlines',               "\n" x $n . 'a',               $n + 1 ],
 	# the line number shows that it read all of the lines before the error
+	[ 'many blank lines',            " \n" x $lines . 'a',          $lines + 1 ],
+	[ 'many comments',               "; c\n" x $lines . 'a',        $lines + 1 ],
 	[ 'many headers',                "[a long name]\n" x $lines . 'a', $lines + 1 ],
 	[ 'many headers with comments',  "[a long name] ; c\n" x $lines . 'a', $lines + 1 ],
 	[ 'headers, comments, and blank lines', "[s]\n; c\n\n" x $lines . 'a', 3 * $lines + 1 ],
@@ -65,5 +70,7 @@ foreach my $row ( @table ) {
 		pass 'parsing has the right outcome';
 		};
 	}
+
+is_deeply \@warnings, [], 'there are no warnings';
 
 done_testing();

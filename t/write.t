@@ -493,6 +493,8 @@ subtest 'long lines' => sub {
 		[ 'spaces in a header',    '[' . ' ' x $n . 'a' . ' ' x $n . ']' ],
 		[ 'a name with spaces',    '[' . 'a ' x $n . 'a]' ],
 		[ 'many sections',         join '', map "[$_]\n", 1 .. $n ],
+		[ 'many blank lines',      " \n" x ( 2 * $n ) ],
+		[ 'many comments',         "; c\n" x ( 2 * $n ) ],
 		) {
 		my( $label, $text ) = @$row;
 		my $config = $class->read_string( $text );

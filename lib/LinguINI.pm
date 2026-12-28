@@ -190,8 +190,9 @@ sub _parse( $text, $source ) {
 		# a plain =, perl looks for one in all the text ahead before each try.
 		( $section //= $config{+GLOBAL} //= {} )->{$1} = $2, next
 			if $text =~ /\G[ \t]*([^= \t\n;#\[](?:[^=\n]*[^= \t\n])?)[ \t]*[=\0][ \t]*([^\n]*[^ \t\n]|)[ \t]*(?:\n|\z)/gc;
-		# any number of blank lines and comments
-		next if $text =~ /\G(?:[ \t]*(?:[;#][^\n]*)?\n)+/gc;
+		# Blank lines and comments. With + for the count, perl v5.36 warns about
+		# more than 65,534 of them. The next match takes any that are left.
+		next if $text =~ /\G(?:[ \t]*(?:[;#][^\n]*)?\n){1,1000}/gc;
 		# a section header
 		$section = $config{$1} //= {}, next
 			if $text =~ /\G[ \t]*\[[ \t]*(?!\.[ \t]*\])([^\] \t\n](?:[^\]\n]*[^\] \t\n])?)[ \t]*\][ \t]*(?:[;#][^\n]*)?(?:\n|\z)/gc;
