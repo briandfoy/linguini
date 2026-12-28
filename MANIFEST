@@ -8,6 +8,7 @@ README.pod
 SECURITY.md
 examples/placeholder.pl
 lib/LinguINI.pm
+lib/LinguINI/Writer.pm
 t/errors.t
 t/input.t
 t/load.t

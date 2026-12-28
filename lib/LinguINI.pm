@@ -186,89 +186,6 @@ sub _parse( $text, $source ) {
 	return \%config;
 	}
 
-# Make the text that write writes: the text that was read, with only
-# what's needed to give it the data
-sub _merge( $data, $text ) {
-	my $bom = $text =~ s/\A(\xEF\xBB\xBF|\x{FEFF})// ? $1 : '';
-	my( $eol ) = $text =~ /(\r\n?|\n)/;
-	$eol //= "\n";
-
-	# the first element is the byte order mark, and the rest are lines with
-	# their endings
-	my @lines = ( $bom, $text =~ /[^\r\n]*(?:\r\n?|\n)|[^\r\n]+/g );
-
-	# where each key's value is, and the line to add new keys after. These
-	# patterns have to agree with the ones in _parse.
-	my( %found, %after );
-	my $section = GLOBAL;
-	foreach my $i ( 1 .. $#lines ) {
-		my $line = $lines[$i] =~ s/[\r\n]+\z//r;
-		$line =~ s/[ \t][;#](?:[ \t].*)?\z//;
-
-		$found{$section}{$1} = [ $section, $1, $i, $-[2], $+[2], $2 ], $after{$section} = $i, next
-			if $line =~ /^[ \t]*([^= \t;#\[](?:[^=]*[^= \t])?)[ \t]*=[ \t]*(.*[^ \t]|)/;
-		$after{$section = $1} = $i
-			if $line =~ /^[ \t]*\[[ \t]*([^\]]*[^\] \t])/;
-		}
-
-	foreach my $value ( map values %$_, values %found ) {
-		my( $name, $key, $i, $start, $end, $old ) = @$value;
-		my $new = $data->{$name}{$key};
-		next if $new eq $old;
-		$new = " $new" if $old eq '' and substr( $lines[$i], 0, $start ) =~ /[ \t]=\z/;
-		substr $lines[$i], $start, $end - $start, $new;
-		}
-
-	my @sections;
-	foreach my $name ( sort keys %$data ) {
-		my $added = join '', map "$_ = $data->{$name}{$_}$eol",
-			grep ! exists $found{$name}{$_}, sort keys $data->{$name}->%*;
-		my $i = $after{$name} // ( $name eq GLOBAL ? 0 : undef );
-		push( @sections, "[$name]$eol$added" ), next unless defined $i;
-		next if $added eq '';
-
-		$lines[$i] .= $eol if $i and $lines[$i] !~ /[\r\n]\z/;
-		# a CR here and a blank LF line after it would become one CRLF
-		$added .= "\n" if $eol eq "\r" and ( $lines[ $i + 1 ] // '' ) =~ /\A\n/;
-		$lines[$i] .= $added;
-		}
-
-	my $output = join '', @lines;
-	return $output unless @sections;
-
-	# new sections go after a blank line, unless there's nothing before them
-	$output .= $eol if $output ne $bom and $output !~ /[\r\n]\z/;
-	$output .= $eol eq "\n" && $output =~ /\r\z/ ? "\r\n" : $eol
-		if $output ne $bom and $output !~ /(?:\A|(?>\r\n?|\n))[ \t]*(?>\r\n?|\n)\z/;
-
-	return $output . join $eol, @sections;
-	}
-
-# true if the two have the same keys and strings, all the way down
-sub _same( $got, $want ) {
-	return defined $got && $got eq $want unless ref $want;
-	return ref $got && keys %$got == keys %$want
-		&& ! grep ! _same( $got->{$_}, $want->{$_} ), keys %$want;
-	}
-
-# Return the value as a string, or die if it wouldn't read back the same
-sub _checked( $section, $key, $value ) {
-	$_ //= '' foreach $section, $key;
-	_croak( "No value for '$key'" ) unless defined $value;
-	_croak( "Could not set '$key': the value is a reference" ) if ref $value;
-
-	my $string = "$value";
-	my $header = $section eq GLOBAL ? '' : "[$section]\n";
-
-	local $@;
-	my $read = eval { _parse( "$header$key = $string\n", 'set' ) };
-	my $got = $read->{$section}{$key};
-	_croak( "Could not set '$key': it would not read back the same" )
-		if ref $section or ref $key or ! defined $got or $got ne $string;
-
-	return $string;
-	}
-
 sub _croak( $message ) {
 	require Carp;
 	Carp::croak( $message );
@@ -333,15 +250,19 @@ key or section name is a reference.
 =cut
 
 sub set( $self, $section = undef, $key = undef, $value = undef ) {
-	my $string = _checked( $section, $key, $value );
-	$self->{data}{$section}{$key} = $string;
-	return;
+	_load_writer();
+	return LinguINI::Writer::_set( $self, $section, $key, $value );
 	}
 
-# a section object doesn't know its name, so check with any name
 sub LinguINI::Section::set( $self, $key = undef, $value = undef ) {
-	my $string = _checked( 'any', $key, $value );
-	$self->{$key} = $string;
+	_load_writer();
+	return LinguINI::Writer::_set_in_section( $self, $key, $value );
+	}
+
+# the code for set and write is compiled only when one of them is called
+sub _load_writer() {
+	local( $!, $@ );
+	require LinguINI::Writer;
 	return;
 	}
 
@@ -395,6 +316,10 @@ A handle is written at its current position and is left open. Since
 LinguINI doesn't close it, check C<close> yourself to know that the text
 got to the file.
 
+If the text has characters that don't fit in a byte and the handle has no
+encoding layer, perl warns C<Wide character in print> and writes the
+whole text as UTF-8.
+
 Before it opens a file, C<write> checks that its text reads back as the
 object's data, so a problem with the data doesn't damage the file.
 It writes over the file in place, though, so an error while writing, such
@@ -407,30 +332,8 @@ reason.
 =cut
 
 sub write( $self, $target = undef ) {
-	_croak( 'No file name' ) unless defined $target and length $target;
-	local( $!, $@, $\ );
-
-	# a glob such as *STDOUT isn't a reference
-	my $handle = ref $target || ref \$target eq 'GLOB';
-	require Scalar::Util if $handle;
-	_croak( 'Not an open filehandle' )
-		if $handle and ! defined Scalar::Util::openhandle( $target );
-	my $name = $handle ? 'the filehandle' : "'$target'";
-
-	my $output = _merge( $self->{data}, $self->{text} );
-	my $read = eval { _parse( $output, 'the output' ) };
-	_croak( "Could not write $name: it would not read back the same" )
-		unless _same( $read, $self->{data} );
-	_croak( "Could not write $name: it has wide characters" )
-		if ! $handle and $output =~ /[^\x00-\xFF]/;
-
-	my $fh = $handle ? $target : undef;
-	$handle or open $fh, '>:raw', $target or _croak( "Could not open $name: $!" );
-	print {$fh} $output and ( $handle or close $fh )
-		or _croak( "Could not write $name: $!" );
-
-	$self->{text} = $output;
-	return;
+	_load_writer();
+	return LinguINI::Writer::_write( $self, $target );
 	}
 
 =back

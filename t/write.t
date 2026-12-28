@@ -309,6 +309,36 @@ subtest 'reading a handle leaves $@ alone' => sub {
 	is $@, "keep\n", '$@ is unchanged';
 	};
 
+subtest 'a __DIE__ hook sees only the real error' => sub {
+	my $config = $class->read_string( "[s]\na=1\n" );
+	$config->section( 's' )->{a} = "1\n[";
+
+	my @seen;
+	local $SIG{__DIE__} = sub { push @seen, @_ };
+	ok ! eval { $config->write( "$dir/hook.out" ); 1 }, 'write dies';
+	is_deeply \@seen, [ $@ ], 'the hook ran once, with the error';
+	};
+
+subtest 'the first write in a process' => sub {
+	my $lib = $INC{'LinguINI.pm'} =~ s/LinguINI\.pm\z//r;
+	my $script = make_file( <<~'PERL' );
+		use v5.36;
+		use LinguINI;
+		my $config = LinguINI->read_string( "a=1\n" );
+		my $before = exists $INC{'LinguINI/Writer.pm'} ? 'loaded' : 'not loaded';
+		$@ = "keep";
+		$! = 1;
+		$config->write( $ARGV[0] );
+		my @after = ( $! + 0, $@ );
+		my $now = exists $INC{'LinguINI/Writer.pm'} ? 'loaded' : 'not loaded';
+		print join ',', $before, $now, @after;
+		PERL
+
+	open my $out, '-|', $^X, "-I$lib", $script, "$dir/first.out" or die "Could not run perl: $!";
+	is scalar readline( $out ), 'not loaded,loaded,1,keep', '$! and $@ are unchanged';
+	ok close $out, 'the process worked';
+	};
+
 subtest 'every kind of syntax' => sub {
 	my @texts = (
 		"a=1\n[s]\nb=2\n", "[s]\nb=2\n", "a=1\n[_]\na=2\n", "  [ s t ] \t\n\t a b \t=  c d \t\n", "a=1\xA0\n",

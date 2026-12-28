@@ -6,8 +6,10 @@ core modules. This file is not distributed.
 
 ## Layout
 
-* `lib/LinguINI.pm` is the whole module, with its docs. `$VERSION` lives
-  here.
+* `lib/LinguINI.pm` is the module, with its docs.
+* `lib/LinguINI/Writer.pm` is private to it, and has the code for `set`
+  and `write`.
+* `$VERSION` is in both files.
 * `Makefile.PL` is a modulino. Run it to build, or `require` it and call
   `arguments` to get the `WriteMakefile` data.
 * `t/` holds the tests, and `xt/` holds author tests.
@@ -69,9 +71,13 @@ core modules. This file is not distributed.
   nothing can collide with it.
 * `GLOBAL` is a sub with an empty prototype, so perl inlines it. The
   `constant` module would load other modules.
-* `write` keeps comments and order. All of that is in `_merge`, which is
-  the only thing that uses `text`, so a writer of just the data could
-  replace it.
+* `set` and `write` load `LinguINI::Writer` the first time either is
+  called. With all the code in one file, loading took longer than loading
+  Config::Tiny, mostly in compile time, and a program that only reads
+  doesn't need that code.
+* `write` keeps comments and order. All of that is in `_merge` in the
+  writer, which is the only thing that uses `text`, so a writer of just
+  the data could replace it.
 * `_merge` repeats `_parse`'s patterns, so that `_parse` doesn't have to
   record positions and reading stays fast. Change them together.
 * The class methods' result is an object, so callers ask it for each part

@@ -2,6 +2,8 @@ use v5.36;
 
 use Test::More;
 
+use File::Temp qw(tempfile);
+
 use LinguINI;
 
 my @warnings;
@@ -145,6 +147,52 @@ subtest 'leaves the caller\'s variables alone' => sub {
 
 	is_deeply \@after, [ "keep\n", 1, 1, ',', '!' ], 'nothing changed';
 	is $config->get( 'server', 'port' ), 2, 'the value is set';
+	};
+
+subtest 'a __DIE__ hook sees only the real error' => sub {
+	my $config = $class->read_string( $text );
+
+	foreach my $row (
+		[ 'the object',  sub { $config->set( 'server', 'port', "a\nb" ) } ],
+		[ 'a section',   sub { $config->section( 'server' )->set( 'port', "a\nb" ) } ],
+		) {
+		my( $label, $set ) = @$row;
+		my @seen;
+		local $SIG{__DIE__} = sub { push @seen, @_ };
+		ok ! eval { $set->(); 1 }, "$label: set dies";
+		is_deeply \@seen, [ $@ ], 'the hook ran once, with the error';
+		}
+	};
+
+subtest 'reading doesn\'t load the writer, and the first set leaves $! and $@ alone' => sub {
+	my $lib = $INC{'LinguINI.pm'} =~ s/LinguINI\.pm\z//r;
+
+	foreach my $row (
+		[ 'the object', q($config->set( 's', 'a', 2 )) ],
+		[ 'a section',  q($config->section( 's' )->set( 'a', 2 )) ],
+		) {
+		my( $label, $set ) = @$row;
+		my( $fh, $script ) = tempfile( UNLINK => 1 );
+		print {$fh} <<~"PERL";
+			use v5.36;
+			use LinguINI;
+			my \$config = LinguINI->read_string( "[s]\\na=1\\n" );
+			\$config->section( 's' )->get( 'a' );
+			\$config->as_hash;
+			my \$before = exists \$INC{'LinguINI/Writer.pm'} ? 'loaded' : 'not loaded';
+			\$@ = "keep";
+			\$! = 1;
+			$set;
+			my \@after = ( \$! + 0, \$@ );
+			my \$now = exists \$INC{'LinguINI/Writer.pm'} ? 'loaded' : 'not loaded';
+			print join ',', \$before, \$now, \@after;
+			PERL
+		close $fh or die "Could not close '$script': $!";
+
+		open my $out, '-|', $^X, "-I$lib", $script or die "Could not run perl: $!";
+		is scalar readline( $out ), 'not loaded,loaded,1,keep', "$label: \$! and \$\@ are unchanged";
+		ok close $out, 'the process worked';
+		}
 	};
 
 is_deeply \@warnings, [], 'there are no warnings';
