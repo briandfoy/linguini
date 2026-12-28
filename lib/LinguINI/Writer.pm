@@ -100,9 +100,9 @@ sub _merge( $data, $text ) {
 		$line =~ s/[ \t][;#](?:[ \t].*)?\z//;
 
 		$found{$section}{$1} = [ $section, $1, $i, $-[2], $+[2], $2 ], $after{$section} = $i, next
-			if $line =~ /^[ \t]*([^= \t;#\[](?:[^=]*[^= \t])?)[ \t]*=[ \t]*(.*[^ \t]|)/;
+			if $line =~ /\A[ \t]*([^= \t;#\[](?:[^=]*[^= \t])?)[ \t]*=[ \t]*(.*[^ \t]|)/;
 		$after{$section = $1} = $i
-			if $line =~ /^[ \t]*\[[ \t]*([^\]]*[^\] \t])/;
+			if $line =~ /\A[ \t]*\[[ \t]*([^\]]*[^\] \t])/;
 		}
 
 	foreach my $value ( map values %$_, values %found ) {

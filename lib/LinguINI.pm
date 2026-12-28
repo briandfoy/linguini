@@ -188,10 +188,10 @@ sub _parse( $text, $source ) {
 		$number++;
 
 		( $section //= $config{+GLOBAL} //= {} )->{$1} = $2, next
-			if $line =~ /^[ \t]*([^= \t;#\[](?:[^=]*[^= \t])?)[ \t]*=[ \t]*(.*[^ \t]|)/;
-		next if $line =~ /^[ \t]*(?:[;#]|\z)/;
+			if $line =~ /\A[ \t]*([^= \t;#\[](?:[^=]*[^= \t])?)[ \t]*=[ \t]*(.*[^ \t]|)/;
+		next if $line =~ /\A[ \t]*(?:[;#]|\z)/;
 		$section = $config{$1} //= {}, next
-			if $line =~ /^[ \t]*\[[ \t]*(?!\.[ \t]*\])([^\] \t](?:[^\]]*[^\] \t])?)[ \t]*\][ \t]*(?:[;#]|\z)/;
+			if $line =~ /\A[ \t]*\[[ \t]*(?!\.[ \t]*\])([^\] \t](?:[^\]]*[^\] \t])?)[ \t]*\][ \t]*(?:[;#]|\z)/;
 		_croak( "Syntax error at line $number of $source: '$line'" );
 		}
 
