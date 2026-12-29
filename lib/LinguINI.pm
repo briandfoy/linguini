@@ -299,21 +299,17 @@ key or section name is a reference.
 
 =cut
 
+# the code for set and write is compiled only when one of them is called
 sub set ( $self, $section = undef, $key = undef, $value = undef ) {
-	_load_writer();
+	local( $!, $@ );
+	require LinguINI::Writer;
 	return LinguINI::Writer::_set( $self, $section, $key, $value );
 	}
 
 sub LinguINI::Section::set ( $self, $key = undef, $value = undef ) {
-	_load_writer();
-	return LinguINI::Writer::_set_in_section( $self, $key, $value );
-	}
-
-# the code for set and write is compiled only when one of them is called
-sub _load_writer () {
 	local( $!, $@ );
 	require LinguINI::Writer;
-	return;
+	return LinguINI::Writer::_set_in_section( $self, $key, $value );
 	}
 
 =item write( $path ), write( $fh )
@@ -373,7 +369,8 @@ reason.
 =cut
 
 sub write ( $self, $target = undef ) {
-	_load_writer();
+	local( $!, $@ );
+	require LinguINI::Writer;
 	return LinguINI::Writer::_write( $self, $target );
 	}
 

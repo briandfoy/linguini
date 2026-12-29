@@ -60,7 +60,20 @@ sub _write ( $self, $target ) {
 		and ! ( ref $target and $INC{'overload.pm'} and overload::Method( $target, '""' ) );
 	my $name = $handle ? 'the filehandle' : "'$target'";
 
-	my $output = _text( $self->{data}, $self->{order} );
+	# Global keys, then each section in order. The keys aren't sorted, since
+	# that takes longer. With no space after the =, a value that starts with a
+	# comment marker, such as the one from "e=; x", reads back the same.
+	my $data = $self->{data};
+	my $global = $data->{+LinguINI::GLOBAL} // {};
+	my $output = '';
+	$output .= "$_=$global->{$_}\n" foreach keys %$global;
+
+	foreach my $section ( $self->{order}->@* ) {
+		$output .= "\n" if $output ne '';
+		$output .= "[$section]\n";
+		my $keys = $data->{$section};
+		$output .= "$_=$keys->{$_}\n" foreach keys %$keys;
+		}
 
 	# A handle that encodes gets characters, and everything else gets UTF-8. A
 	# tied handle doesn't encode. Look through a glob, since perl v5.36 finds
@@ -77,24 +90,6 @@ sub _write ( $self, $target ) {
 		or LinguINI::_croak( "Could not write $name: $!" );
 
 	return 1;
-	}
-
-# Make the text of the data: global keys, then each section, in the order
-# given. The keys aren't sorted, since that takes longer.
-# With no space after the =, a value that starts with a comment marker,
-# such as the one from "e=; x", reads back the same.
-sub _text ( $data, $order ) {
-	my $global = $data->{+LinguINI::GLOBAL} // {};
-	my $output = '';
-	$output .= "$_=$global->{$_}\n" foreach keys %$global;
-
-	foreach my $name ( @$order ) {
-		$output .= "\n" if $output ne '';
-		$output .= "[$name]\n";
-		my $keys = $data->{$name};
-		$output .= "$_=$keys->{$_}\n" foreach keys %$keys;
-		}
-	return $output;
 	}
 
 # Return the value as a string, or die if it wouldn't read back the same

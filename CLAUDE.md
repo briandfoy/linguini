@@ -137,7 +137,7 @@ core modules. This file is not distributed.
 * `write` used to parse its output and compare it with the data. brian had
   that dropped, since it took about two thirds of the time and only caught
   code that changes the object's hash itself.
-* `_text` appends each line to the output. Joining a list of lines took
+* `write` appends each line to the output. Joining a list of lines took
   about 50% longer for a whole `write` of 1,000 lines.
 * `write` empties a file when it opens it. Writing over the old text and
   then cutting the file to length is faster for small files, but it broke
