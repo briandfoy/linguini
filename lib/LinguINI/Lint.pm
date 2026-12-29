@@ -93,8 +93,6 @@ sub check_string ( $class, $text = undef ) {
 # the lines of a file are bytes to decode, and those of a string are text
 sub _check ( $text, $from_file ) {
 	local $SIG{__DIE__};  # the errors from the parser are caught here
-	# their messages aren't used, and croak takes longer for longer text
-	local *LinguINI::_croak = sub ( $message ) { die $message };
 
 	# the lines are at the even indexes, each followed by its ending
 	my @parts = split /(\r\n|\r|\n)/, $text, -1;

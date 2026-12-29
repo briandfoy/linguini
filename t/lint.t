@@ -292,7 +292,7 @@ subtest 'agrees with the parser about random texts' => sub {
 
 # the limit is far above what this takes, for slow and busy machines
 subtest 'speed with many bad lines in a string' => sub {
-	my $n = 200_000;
+	my $n = 20_000;
 	my $text = "a bad line\n" x $n;
 	my $start = time;
 	my $problems = $class->check_string( $text );
@@ -305,7 +305,7 @@ subtest 'speed' => sub {
 	my @rows = (
 		[ 'many keys',            "k = v\n" x $n,                                   $n - 1 ],
 		[ 'many warnings',        "[s]\r\n" . qq(Key = "a ;b"\n) x $n,              3 * $n ],
-		[ 'many bad lines',       "a bad line\n" x $n,                              $n ],
+		[ 'many bad lines',       "a bad line\n" x 20_000,                          20_000 ],
 		);
 
 	foreach my $row ( @rows ) {

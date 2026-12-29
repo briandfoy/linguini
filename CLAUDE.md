@@ -131,6 +131,10 @@ core modules. This file is not distributed.
 * `write` puts no space after the `=`. With one, a value such as the `; x`
   in `e=; x` would become a comment. `set` checks a key and value in the
   same form, so change the two together.
+* The linter doesn't have to be fast. brian: "the Linter can be as slow as
+  it likes". Keep its code simple. It takes about half a second for 20,000
+  lines that are all errors, and 30 seconds for 200,000, since `croak`
+  copies the whole text for each one.
 * The linter depends on three of `_parse`'s rules: the line endings, what
   starts a header, and what isn't a comment. `lintguini` depends on what a
   `[.]` header looks like. Check those when you change `_parse`.
