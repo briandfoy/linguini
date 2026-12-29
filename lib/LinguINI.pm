@@ -147,7 +147,7 @@ and never parses just the part it got.
 # the handle, so there's no need to load Scalar::Util to check it.
 sub read_fh ( $class, $fh = undef, $path = undef ) {
 	local( $!, $@, $/ );
-	require Scalar::Util unless defined $path;
+	state $rc = require Scalar::Util unless defined $path;
 	_croak( 'Not an open filehandle' )
 		unless defined $path or defined Scalar::Util::openhandle( $fh );
 
@@ -297,13 +297,13 @@ key or section name is a reference.
 # the code for set and write is compiled only when one of them is called
 sub set ( $self, $section = undef, $key = undef, $value = undef ) {
 	local( $!, $@ );
-	require LinguINI::Writer;
+	state $rc = require LinguINI::Writer;
 	return LinguINI::Writer::_set( $self, $section, $key, $value );
 	}
 
 sub LinguINI::Section::set ( $self, $key = undef, $value = undef ) {
 	local( $!, $@ );
-	require LinguINI::Writer;
+	state $rc = require LinguINI::Writer;
 	return LinguINI::Writer::_set_in_section( $self, $key, $value );
 	}
 
@@ -365,7 +365,7 @@ reason.
 
 sub write ( $self, $target = undef ) {
 	local( $!, $@ );
-	require LinguINI::Writer;
+	state $rc = require LinguINI::Writer;
 	return LinguINI::Writer::_write( $self, $target );
 	}
 

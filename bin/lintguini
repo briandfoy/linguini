@@ -121,7 +121,7 @@ foreach my $path ( @ARGV ) {
 	}
 
 if( $json ) {
-	require JSON::PP;
+	state $rc = require JSON::PP;
 	my $output = JSON::PP->new->canonical->encode( \@problems );
 
 	# UTF-8 has no surrogates, and nothing above U+10FFFF

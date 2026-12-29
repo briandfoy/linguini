@@ -51,7 +51,7 @@ sub _write ( $self, $target ) {
 
 	# a glob such as *STDOUT isn't a reference
 	my $reference = ref $target || ref \$target eq 'GLOB';
-	require Scalar::Util if $reference;
+	state $rc = require Scalar::Util if $reference;
 	my $handle = $reference && defined Scalar::Util::openhandle( $target );
 	# an object such as a path object is a path. If it overloads anything,
 	# overload.pm is already loaded.

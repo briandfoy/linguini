@@ -62,6 +62,8 @@ core modules. This file is not distributed.
 * `utf8::is_utf8` can't decide any of this, since it shows how perl
   stores a string.
 * `_croak` localizes `$!`, because loading Carp changes it.
+* Each `require` in a sub is `state $rc = require ...`, so it runs only
+  once. brian: "use the state trick with all `require` statements".
 * `set` checks a key and value by parsing the lines that would hold
   them, so it always agrees with the parser. The key goes first, so both
   `set`s refuse one that starts with a byte order mark.
