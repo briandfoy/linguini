@@ -51,6 +51,14 @@ subtest 'reads a file' => sub {
 		'the config is right';
 	};
 
+package ScalarPath { use overload '""' => sub ( $self, @ ) { $$self }, fallback => 1; }
+
+subtest 'reads a path object' => sub {
+	my $path = make_file( 'object.ini', "a=1\n" );
+	is_deeply $class->read_file( bless \$path, 'ScalarPath' )->as_hash, { '.' => { a => 1 } },
+		'the config is right';
+	};
+
 subtest 'every method returns decoded strings' => sub {
 	my $bytes = "[s\xC3\xA9]\nk\xC3\xA9 = v\xC3\xA9 \xE2\x98\xBA\n";
 	my $path  = make_file( 'accented.ini', $bytes );

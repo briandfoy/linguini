@@ -89,7 +89,7 @@ The source is the file name, C<the filehandle>, or C<the string>. The
 quoted text is the line after LinguINI has removed any comment.
 
 A message can have characters from the file in it, so printing one needs
-an encoding layer on the handle too. A file name in a message stays as you
+an encoding layer on the handle. A file name in a message stays as you
 gave it, so a name with non-ASCII bytes can look garbled when you print it
 through that layer.
 
@@ -101,7 +101,8 @@ is probably UTF-16 that nobody has decoded. See L</ENCODINGS>.
 =item read_file( $path )
 
 Reads the file at C<$path>, which has to be UTF-8, and returns its
-object. The section names, keys, and values are decoded strings.
+object. The section names, keys, and values are decoded strings. As for
+C<write>, C<$path> can also be an object that stringifies to a path.
 
 It dies if there's no file name (C<$path> is undefined or empty), if it
 can't open or read the file, or if the file isn't UTF-8. The message
@@ -386,6 +387,12 @@ the layer encodes them. Any other handle, a tied one included, gets UTF-8
 bytes. If the layer's encoding can't hold one of the characters, Perl
 warns and writes an escape, such as C<\x{263a}>, in its place.
 
+A handle in text mode that turns each newline into CRLF, such as one with a
+C<:crlf> layer, or an ordinary one on Windows, adds a CR to lines that
+already end in CRLF, and adds another each time you read and write the
+file. Open the handle with C<:raw>, as in C<< >:raw >>, or give C<write> a
+path.
+
 Before it opens a file, C<write> checks that its text reads back as the
 object's data, so a problem with the data doesn't damage the file.
 It writes over the file in place, though, so an error while writing, such
@@ -564,7 +571,7 @@ Section names and keys are case-sensitive.
 
 LinguINI reads and writes only UTF-8. For anything else, convert the text
 yourself, before you read it and after you write it. There's no encoding
-option.
+option. A UTF-16 file, for example, has to be converted to UTF-8.
 
 A file holds bytes, and your program works with text: characters such as
 C<é>. C<read_file> gives you text, which Perl calls decoded strings, and
@@ -598,8 +605,8 @@ value to it:
 A handle with an encoding layer is one way to convert: C<read_fh> uses the
 characters that it gets from one, and C<write> gives characters to a handle
 that encodes. C<write> to a path gives a UTF-8 file, even for text that
-came through such a layer. Opening a file for writing empties it, so read
-it first, and it stays empty if C<write> then dies.
+came through such a layer. If you open a file for writing yourself, that
+empties it, so read it first, and it stays empty if C<write> then dies.
 
 =head1 DIFFERENCES FROM CONFIG::TINY
 
