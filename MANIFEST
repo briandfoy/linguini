@@ -26,3 +26,4 @@ t/test_manifest
 t/write.t
 xt/benchmark.t
 xt/changes.t
+xt/version.t

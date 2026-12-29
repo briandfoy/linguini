@@ -566,6 +566,58 @@ subtest 'every kind of syntax' => sub {
 		}
 	};
 
+# the bytes that write gives a handle
+sub output_of ( $config ) {
+	my $output = '';
+	open my $fh, '>:raw', \$output or die "Could not open the string: $!";
+	$config->write( $fh );
+	close $fh;
+	return $output;
+	}
+
+subtest 'random texts' => sub {
+	my @pieces = (
+		'a', 'A', 'b', ' ', ' ', "\t", '=', '=', ';', '#', '[', ']', '.', '"', "\n", "\n", "\n", "\r", "\r\n",
+		"k=v\n", "[s]\n", ' ; ', "\xE9", "\x{263A}", "\x{FEFF}", "\xA0",
+		);
+	my @names  = ( '.', 'a', 'b', 's', "\xE9" );
+	my @values = ( '', '1', 'x y', '#fff', 'a;b', "\x{263A}" );
+	srand 1;
+
+	my( $good, @differ ) = ( 0 );
+	while( $good < 2_000 ) {
+		my $text = join '', map $pieces[ rand @pieces ], 1 .. rand 16;
+		my $config = eval { $class->read_string( $text ) } or next;
+		$good++;
+
+		my $unchanged = $text;
+		utf8::encode( $unchanged );
+		push( @differ, [ 'no changes', $text ] ), next unless output_of( $config ) eq $unchanged;
+
+		foreach ( 1 .. 1 + rand 4 ) {
+			# change a key that's there, or set one that may not be. A file can have
+			# keys that set refuses: one that starts with a byte order mark, after
+			# the first line, and one that ends with " ;", before an "=".
+			my $data = $config->as_hash;
+			my @there = map { my $s = $_; map [ $s, $_ ], grep ! /\A\x{FEFF}|[ \t][;#]\z/, sort keys $data->{$s}->%* }
+				sort keys %$data;
+			my( $section, $key ) = @there && rand 2 < 1 ? $there[ rand @there ]->@*
+				: ( $names[ rand @names ], $names[ 1 + rand( @names - 1 ) ] );
+			$config->set( $section, $key, $values[ rand @values ] );
+			}
+
+		my $output = output_of( $config );
+		my $decoded = $output;
+		utf8::decode( $decoded );
+		my $read = $class->read_string( $decoded )->as_hash;
+		push( @differ, [ 'read back', $text ] ), next
+			unless eq_hash( $read, $config->as_hash );
+		push @differ, [ 'second write', $text ] unless output_of( $config ) eq $output;
+		}
+
+	is_deeply \@differ, [], 'no text differs';
+	};
+
 subtest 'long lines' => sub {
 	my $n = 50_000;
 
