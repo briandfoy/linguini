@@ -17,7 +17,12 @@ my %message = (
 	'not-utf8' => sub ( $p ) { "the line has bytes that aren't UTF-8" },
 	'nul'      => sub ( $p ) { "the line has a NUL character" },
 	'syntax'   => sub ( $p ) {
-		"this isn't a key with a value, a section, or a comment: '$p->{text}'";
+		# only the first line can start with a byte order mark
+		my $line = $p->{line} == 1 ? $p->{text} =~ s/\A\x{FEFF}//r : $p->{text};
+		my $what = $line =~ /\A[ \t]*\[[ \t]*\.[ \t]*\][ \t]*(?:[;#].*)?\z/s
+			? "'.' is reserved for the global section, so this can't be a section"
+			: "this isn't a key with a value, a section, or a comment";
+		"$what: '$p->{text}'";
 		},
 	'repeated-key' => sub ( $p ) {
 		key_name( $p ) . " is also on line $p->{first}, and only the last value counts";
@@ -63,9 +68,10 @@ sub decoded ( $string ) {
 	return $string;
 	}
 
-# control characters, and the ones that UTF-8 can't hold, as \x{..}
+# characters that don't show or that UTF-8 can't hold, and spaces other than
+# the ordinary one, as \x{..}
 sub printable ( $string ) {
-	return $string =~ s/([\p{Cc}\x{D800}-\x{DFFF}]|[^\x00-\x{10FFFF}])/sprintf '\\x{%X}', ord $1/ger;
+	return $string =~ s/([\p{Cc}\p{Cf}\x{D800}-\x{DFFF}]|[^\x00-\x{10FFFF}]|(?! )\s)/sprintf '\\x{%X}', ord $1/ger;
 	}
 
 my( $json, $help );
@@ -167,7 +173,9 @@ Show how to use the program.
 =back
 
 The output is UTF-8. A file name is taken to be UTF-8 if it can be. In
-the text output, control characters are shown as C<\x{..}>.
+the text output, control characters, invisible formatting characters such
+as C<U+200B>, and spaces other than the ordinary one are shown as
+C<\x{..}>.
 
 =head1 EXIT STATUS
 

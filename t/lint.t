@@ -290,6 +290,16 @@ subtest 'agrees with the parser about random texts' => sub {
 	ok $refused > 500 && $refused < 4_500, 'many texts are good, and many are not';
 	};
 
+# the limit is far above what this takes, for slow and busy machines
+subtest 'speed with many bad lines in a string' => sub {
+	my $n = 200_000;
+	my $text = "a bad line\n" x $n;
+	my $start = time;
+	my $problems = $class->check_string( $text );
+	cmp_ok time - $start, '<', 10, 'it finishes quickly';
+	is scalar @$problems, $n, 'the number of problems';
+	};
+
 subtest 'speed' => sub {
 	my $n = 100_000;
 	my @rows = (

@@ -92,12 +92,33 @@ subtest 'the text for other keys and names' => sub {
 		"[s]\n\xC2\xA0k=1\n[t\xC2\xA0]\n[bad\nq='x'\n\xE2\x98\xBA\tb\x01\n" );
 	my( $status, $out ) = run( $path );
 	is $out, join( '', map "$path:$_\n",
-		"2: warning: the key '\xC2\xA0k' in [s] starts or ends with an odd space, and LinguINI keeps it",
-		"3: warning: the section name [t\xC2\xA0] starts or ends with an odd space, and LinguINI keeps it",
+		"2: warning: the key '\\x{A0}k' in [s] starts or ends with an odd space, and LinguINI keeps it",
+		"3: warning: the section name [t\\x{A0}] starts or ends with an odd space, and LinguINI keeps it",
 		"4: error: this isn't a key with a value, a section, or a comment: '[bad'",
 		"5: warning: the value of 'q' has quotes, and LinguINI keeps them",
 		"6: error: this isn't a key with a value, a section, or a comment: '\xE2\x98\xBA\\x{9}b\\x{1}'",
 		), 'the output is UTF-8, with control characters shown';
+	};
+
+subtest 'the text for a [.] header' => sub {
+	my $path = make_file( 'global.ini', "\xEF\xBB\xBF[.]\n [ . ] ;c\n[.] x\n" );
+	my( $status, $out ) = run( $path );
+	my $reserved = "'.' is reserved for the global section, so this can't be a section";
+	is $out, join( '', map "$path:$_\n",
+		"1: error: $reserved: '\\x{FEFF}[.]'",
+		"2: error: $reserved: ' [ . ] ;c'",
+		"3: error: this isn't a key with a value, a section, or a comment: '[.] x'",
+		), 'the reason is given only when it\'s the problem';
+	};
+
+subtest 'characters that don\'t show' => sub {
+	# a zero width space, a soft hyphen, a byte order mark, an ideographic
+	# space, a line separator, and an ordinary space
+	my $path = make_file( 'invisible.ini',
+		"a\xE2\x80\x8Bb\xC2\xADc\xEF\xBB\xBFd\xE3\x80\x80e\xE2\x80\xA8f g\n" );
+	my( $status, $out ) = run( $path );
+	is $out, "$path:1: error: this isn't a key with a value, a section, or a comment: "
+		. "'a\\x{200B}b\\x{AD}c\\x{FEFF}d\\x{3000}e\\x{2028}f g'\n", 'they\'re shown';
 	};
 
 subtest 'JSON' => sub {

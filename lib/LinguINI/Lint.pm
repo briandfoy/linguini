@@ -88,6 +88,8 @@ sub check_string ( $class, $text = undef ) {
 # the lines of a file are bytes to decode, and those of a string are text
 sub _check ( $text, $from_file ) {
 	local $SIG{__DIE__};  # the errors from the parser are caught here
+	# their messages aren't used, and croak takes longer for longer text
+	local *LinguINI::_croak = sub ( $message ) { die $message };
 
 	# the lines are at the even indexes, each followed by its ending
 	my @parts = split /(\r\n|\r|\n)/, $text, -1;
@@ -229,7 +231,8 @@ The line has a NUL character.
 =item syntax
 
 The line isn't a key with a value, a section header, a comment, or blank.
-A line with one of the other errors isn't checked for this.
+A C<[.]> header is one of these, since C<.> is reserved for the global
+section. A line with one of the other errors isn't checked for this.
 
 =back
 
