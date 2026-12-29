@@ -32,7 +32,7 @@ You may redistribute this under the terms of the Artistic License 2.0.
 sub _set ( $self, $section, $key, $value ) {
 	my $string = _checked( $section, $key, $value );
 	$self->{data}{$section}{$key} = $string;
-	return;
+	return 1;
 	}
 
 # a section object doesn't know its name, and the key is checked the same
@@ -40,7 +40,7 @@ sub _set ( $self, $section, $key, $value ) {
 sub _set_in_section ( $self, $key, $value ) {
 	my $string = _checked( LinguINI::GLOBAL, $key, $value );
 	$self->{$key} = $string;
-	return;
+	return 1;
 	}
 
 sub _write ( $self, $target ) {
@@ -81,7 +81,7 @@ sub _write ( $self, $target ) {
 		or LinguINI::_croak( "Could not write $name: $!" );
 
 	$self->{text} = $output;
-	return;
+	return 1;
 	}
 
 # Make the text that write writes: the text that was read, with only
@@ -196,7 +196,8 @@ sub _checked ( $section, $key, $value ) {
 		LinguINI::_parse( "$key = $string\n$header", 'set' );
 		};
 	my $got = $read->{+LinguINI::GLOBAL}{$key};
-	LinguINI::_croak( "Could not set '$key': it would not read back the same" )
+	my $where = $section eq LinguINI::GLOBAL ? '' : " in section '$section'";
+	LinguINI::_croak( "Could not set '$key'$where: it would not read back the same" )
 		if ref $section or ref $key or ! defined $got or $got ne $string
 		or $header ne '' && ! $read->{$section};
 

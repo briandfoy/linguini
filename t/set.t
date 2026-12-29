@@ -32,6 +32,17 @@ subtest 'changes and creates keys' => sub {
 		}, 'the data is right';
 	};
 
+subtest 'set returns true' => sub {
+	my $config = $class->read_string( $text );
+
+	is_deeply [ $config->set( 'server', 'port', 0 ) ], [ 1 ], 'on the object';
+	is_deeply [ $config->section( 'server' )->set( 'port', '' ) ], [ 1 ], 'on a section';
+	ok eval { $config->set( 'server', 'port', 0 ) or die "it returned false\n"; 1 }, 'set or die'
+		or diag $@;
+	ok eval { $config->section( 'server' )->set( 'port', 0 ) or die "it returned false\n"; 1 },
+		'a section\'s set or die' or diag $@;
+	};
+
 subtest 'creates the first global key' => sub {
 	my $config = $class->read_string( "[s]\n" );
 	$config->set( $class->GLOBAL, 'a', 1 );
@@ -77,6 +88,9 @@ subtest 'keeps a string' => sub {
 my $data = { '.' => { name => 'app' }, server => { port => 80 }, empty => {} };
 
 sub refused ( $label, $message, $section, $key, $value, $by_section = 1 ) {
+	# a section object doesn't know its name
+	my $unnamed = $message =~ s/ in section '[^']*'//r;
+
 	subtest $label => sub {
 		my $config = $class->read_string( $text );
 
@@ -89,32 +103,35 @@ sub refused ( $label, $message, $section, $key, $value, $by_section = 1 ) {
 		my $object = $config->section( 'server' );
 		$line = __LINE__ + 1;
 		ok ! eval { $object->set( $key, $value ); 1 }, 'a section\'s set dies';
-		like $@, qr/\A\Q$message\E at \Q$0\E line $line\b/, 'the message and the caller';
+		like $@, qr/\A\Q$unnamed\E at \Q$0\E line $line\b/, 'the message and the caller';
 		is_deeply $config->as_hash, $data, 'nothing changed';
 		};
 	return;
 	}
 
-sub unreadable ( $key ) { return "Could not set '$key': it would not read back the same" }
+sub unreadable ( $key, $section = '.' ) {
+	my $where = $section eq '.' ? '' : " in section '$section'";
+	return "Could not set '$key'$where: it would not read back the same";
+	}
 
 foreach my $bad ( "a\nb", "a\n", "a\rb", "a\r", "a\0b", ' a', 'a ', "\ta", "a\t",
 		'a ; b', 'a # b', 'a ;', 'a #', '; a', '# a', ';', "1\n[x]\ny=2" ) {
 	my $label = $bad =~ s/([\n\r\0\t])/sprintf '\\x%02X', ord $1/ger;
-	refused "the value [$label]", unreadable( 'port' ), 'server', 'port', $bad;
+	refused "the value [$label]", unreadable( 'port', 'server' ), 'server', 'port', $bad;
 	}
 
 foreach my $bad ( '', "a\nb", "a\n", "a\rb", "a\0b", ' a', 'a ', 'a=b', ';a', '#a', '[a', "a ; b" ) {
 	my $label = $bad =~ s/([\n\r\0])/sprintf '\\x%02X', ord $1/ger;
-	refused "the key [$label]", unreadable( $bad ), 'server', $bad, 1;
+	refused "the key [$label]", unreadable( $bad, 'server' ), 'server', $bad, 1;
 	}
 
 foreach my $bad ( '', "a\nb", "a\n", "a\rb", "a\0b", ' a', 'a ', 'a]', 'a]b', 'a ; b', "a]\n[b" ) {
 	my $label = $bad =~ s/([\n\r\0])/sprintf '\\x%02X', ord $1/ger;
-	refused "the section [$label]", unreadable( 'k' ), $bad, 'k', 1, 0;
+	refused "the section [$label]", unreadable( 'k', $bad ), $bad, 'k', 1, 0;
 	}
 
 my $marked = "\x{FEFF}k";
-refused 'a key that starts with a byte order mark', unreadable( $marked ), 'server', $marked, 1;
+refused 'a key that starts with a byte order mark', unreadable( $marked, 'server' ), 'server', $marked, 1;
 
 subtest 'no set takes a key that starts with a byte order mark' => sub {
 	my $config = $class->read_string( "g=1\n" );
@@ -138,15 +155,15 @@ subtest 'doesn\'t change the strings it\'s given' => sub {
 	is_deeply \@given, \@copy, 'they\'re the same';
 	};
 
-refused 'a new section with a bad value', unreadable( 'k' ), 'new', 'k', "a\n", 0;
+refused 'a new section with a bad value', unreadable( 'k', 'new' ), 'new', 'k', "a\n", 0;
 refused 'an undefined value',   "No value for 'port'", 'server', 'port', undef;
-refused 'an undefined key',     unreadable( '' ), 'server', undef, 1;
-refused 'an undefined section', unreadable( 'k' ), undef, 'k', 1, 0;
+refused 'an undefined key',     unreadable( '', 'server' ), 'server', undef, 1;
+refused 'an undefined section', unreadable( 'k', '' ), undef, 'k', 1, 0;
 refused 'a reference value',    "Could not set 'port': the value is a reference", 'server', 'port', [];
 
 my $reference = [];
-refused 'a reference key',     unreadable( "$reference" ), 'server', $reference, 1;
-refused 'a reference section', unreadable( 'k' ), $reference, 'k', 1, 0;
+refused 'a reference key',     unreadable( "$reference", 'server' ), 'server', $reference, 1;
+refused 'a reference section', unreadable( 'k', "$reference" ), $reference, 'k', 1, 0;
 
 subtest 'no value argument' => sub {
 	my $config = $class->read_string( $text );

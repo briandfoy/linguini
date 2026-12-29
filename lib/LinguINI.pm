@@ -258,6 +258,8 @@ A section object has a C<set> too:
 The value is stored as a string. Nothing changes in the file until you
 call C<write>.
 
+Both kinds of C<set> return true, and die if they fail.
+
 Give it decoded text, like the strings that you get, not bytes. LinguINI
 can't tell them apart, so C<write> encodes bytes a second time: C<Renée>
 ends up in the file as C<RenÃ©e>, with no error. A script with non-ASCII
@@ -388,6 +390,8 @@ Before it opens a file, C<write> checks that its text reads back as the
 object's data, so a problem with the data doesn't damage the file.
 It writes over the file in place, though, so an error while writing, such
 as a full disk, can leave part of a file.
+
+It returns true, and dies if it fails.
 
 It dies if there's no file name, if C<$fh> isn't an open filehandle, or
 if it can't open, write, or close the file. The message has the system's

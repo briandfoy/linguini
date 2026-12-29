@@ -357,9 +357,15 @@ subtest 'how perl stores a string doesn\'t matter' => sub {
 	is written( $class->read_string( $text ) ), "a=\xC3\xA9\n", 'upgraded';
 	};
 
-subtest 'returns nothing' => sub {
+subtest 'write returns true' => sub {
 	my $config = $class->read_string( "a=1\n" );
-	is_deeply [ $config->write( "$dir/nothing.out" ) ], [], 'write';
+	my $memory = '';
+	open my $fh, '>:raw', \$memory or die "Could not open the string: $!";
+
+	is_deeply [ $config->write( "$dir/true.out" ) ], [ 1 ], 'to a path';
+	is_deeply [ $config->write( $fh ) ], [ 1 ], 'to a handle';
+	ok eval { $config->write( "$dir/true.out" ) or die "it returned false\n"; 1 }, 'write or die'
+		or diag $@;
 	};
 
 subtest 'no file name' => sub {
