@@ -53,8 +53,10 @@ core modules. This file is not distributed.
   they are, though `read_fh` dies if they're malformed. Any other handle,
   a tied one included, gives bytes, which have to be UTF-8. `read_string`
   takes characters.
-* The object is a hash with only `data`, the hash of hashes. It doesn't
-  keep the text that was read.
+* The object is a hash with `data`, the hash of hashes, and `order`, the
+  section names in the order they first came in the text. Each name is in
+  `order` once, `GLOBAL` never is, and `set` adds a new section to the end.
+  It doesn't keep the text that was read.
 * `write` to a path always writes UTF-8, even for text that came through
   a layer for another encoding.
 * `write` to a handle prints characters if the handle's last output layer
@@ -71,10 +73,11 @@ core modules. This file is not distributed.
 * `write` takes an object that overloads `""` as a path, unless it's an
   open handle.
 * `write` writes only the data: global keys, then each section after a
-  blank line, as `key=value` lines that end in LF. The sections are sorted
-  and the keys aren't. brian: "don't sort the keys." So tests can't depend
-  on the order of the keys. `read_file` uses `:raw`, and so does `write` to
-  a path.
+  blank line, as `key=value` lines that end in LF. `read_file` uses
+  `:raw`, and so does `write` to a path.
+* `write` keeps the sections in order. brian: "it's very important that
+  sections retain their order". The keys are in any order, so tests can't
+  depend on it. brian: "don't sort the keys."
 * `write` can write everything that the `read_*` methods can read, and it
   reads back the same. The one exception is a key that starts with a byte
   order mark, as when someone joins two files: the mark is lost if that key
@@ -121,10 +124,12 @@ core modules. This file is not distributed.
   called. With all the code in one file, loading took longer than loading
   Config::Tiny, mostly in compile time, and a program that only reads
   doesn't need that code.
-* `write` ignores the file that was read, so comments and order are lost.
-  brian: "I want to ignore the original file and just write out the new
-  one, not caring about order or comments." It used to keep them, which
-  took about half of its time.
+* `write` ignores the file that was read, so comments and the order of the
+  keys are lost. brian: "I want to ignore the original file and just write
+  out the new one, not caring about order or comments." It used to keep
+  them, which took about half of its time. The sections do keep their
+  order, since brian said later that it's very important. Recording it
+  while parsing takes about 4% longer on ordinary files.
 * `write` puts no space after the `=`. With one, a value such as the `; x`
   in `e=; x` would become a comment. `set` checks a key and value in the
   same form, so change the two together.

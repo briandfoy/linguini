@@ -59,15 +59,18 @@ sub sort_keys ( $output ) {
 
 # label, text, the set calls, the output with its keys sorted
 my @table = (
-	[ 'sorted sections, with no comments', "; about\n[zebra]\nb=2 ; note\na=1\n\n[ant]\nc=3\n# end\n", [],
-		"[ant]\nc=3\n\n[zebra]\na=1\nb=2\n" ],
+	[ 'sections in the same order, with no comments', "; about\n[zebra]\nb=2 ; note\na=1\n\n[ant]\nc=3\n# end\n", [],
+		"[zebra]\na=1\nb=2\n\n[ant]\nc=3\n" ],
 	[ 'global keys come first', "z=1\na=2\n[!s]\nk=3\n", [], "a=2\nz=1\n\n[!s]\nk=3\n" ],
 	[ 'no spaces around names and values', "  a  =  x y  \n[ s ]\n\tb\t= c\n", [], "a=x y\n\n[s]\nb=c\n" ],
 	[ 'a changed value', "[s]\na = 1 ; c\nb = 2\n", [ [ 's', 'a', 'x y' ] ], "[s]\na=x y\nb=2\n" ],
 	[ 'new keys and sections', "[s]\nb=1\n", [ [ 's', 'a', '2' ], [ 'n', 'k', '3' ], [ '.', 'g', '4' ] ],
-		"g=4\n\n[n]\nk=3\n\n[s]\na=2\nb=1\n" ],
+		"g=4\n\n[s]\na=2\nb=1\n\n[n]\nk=3\n" ],
 	[ 'repeated keys and sections', "[s]\na=1\na=2\n[t]\n[s]\nb=3\n", [], "[s]\na=2\nb=3\n\n[t]\n" ],
-	[ 'sections with no keys', "[b]\n[a]\n", [], "[a]\n\n[b]\n" ],
+	[ 'sections with no keys', "[b]\n[a]\n", [], "[b]\n\n[a]\n" ],
+	[ 'a repeated section stays where it was first', "[c]\n[b]\n[a]\n[c]\nk=1\n", [], "[c]\nk=1\n\n[b]\n\n[a]\n" ],
+	[ 'new sections in the order they were set', "[m]\n", [ [ 'z', 'k', '1' ], [ 'a', 'k', '2' ], [ 'z', 'j', '3' ] ],
+		"[m]\n\n[z]\nj=3\nk=1\n\n[a]\nk=2\n" ],
 	[ 'an empty value', "a = \n", [], "a=\n" ],
 	[ 'no data', "; c\n\n", [], '' ],
 	[ 'nothing at all', '', [], '' ],
@@ -92,6 +95,20 @@ foreach my $row ( @table ) {
 		is_deeply $class->read_string( $output )->as_hash, $data, 'it reads back the same';
 		};
 	}
+
+subtest 'every way of reading keeps the order of the sections' => sub {
+	my $text = join "\n", map "[$_]\n", qw(q c x a z b);
+	my $path = make_file( $text );
+	is written( $class->read_string( $text ) ), $text, 'read_string';
+	is written( $class->read_file( $path ) ), $text, 'read_file';
+	is written( $class->read_fh( open_source( '<', $path ) ) ), $text, 'read_fh';
+	};
+
+subtest 'a set that dies doesn\'t add a section' => sub {
+	my $config = $class->read_string( "[s]\n" );
+	ok ! eval { $config->set( 'new', 'k', "a\nb" ); 1 }, 'set dies';
+	is written( $config ), "[s]\n", 'only the old section is there';
+	};
 
 subtest 'keeps a file\'s permissions' => sub {
 	plan skip_all => 'needs Unix permissions' if $^O eq 'MSWin32';

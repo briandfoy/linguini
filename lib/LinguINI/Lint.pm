@@ -113,7 +113,7 @@ sub _check ( $text, $from_file ) {
 		push @errors, 'not-utf8' if $from_file and ! utf8::decode( $line );
 		push @errors, 'nul' if index( $line, "\0" ) >= 0;
 		unless( @errors ) {
-			$config = eval { LinguINI::_parse( $number == 1 ? $line : "\n$line", 'the line' ) }
+			$config = eval { LinguINI::_parse( $number == 1 ? $line : "\n$line", 'the line' )->{data} }
 				or push @errors, 'syntax';
 			}
 

@@ -67,8 +67,8 @@ The C<as_hash> method gives you the same data as a plain hash of hashes:
 The C<.> entry is there only if the file has global keys.
 
 You can change the object with C<set> and save it with C<write>. The
-object has only the data, so if you write over the file that you read,
-you lose its comments and order.
+object has only the data and the order of the sections, so if you write
+over the file that you read, you lose its comments.
 
 LinguINI has no options, and it doesn't delete keys or sections, list
 them in the file's order, interpolate values, include other files, read
@@ -121,7 +121,7 @@ sub read_file ( $class, $path = undef ) {
 
 	my $text = _slurp( $fh, "'$path'" );
 	utf8::decode( $text ) or _croak( "Could not read '$path': it isn't UTF-8" );
-	return bless { data => _parse( $text, $path ) }, $class;
+	return bless _parse( $text, $path ), $class;
 	}
 
 =item read_fh( $fh )
@@ -166,7 +166,7 @@ sub read_fh ( $class, $fh = undef ) {
 	my $text = _slurp( $fh, 'the filehandle' );
 	_croak( "Could not read the filehandle: it isn't UTF-8" )
 		unless @layers && $layers[-1] eq 'utf8' ? utf8::valid( $text ) : utf8::decode( $text );
-	return bless { data => _parse( $text, 'the filehandle' ) }, $class;
+	return bless _parse( $text, 'the filehandle' ), $class;
 	}
 
 =item read_string( $text )
@@ -184,7 +184,7 @@ It dies if C<$text> is undefined.
 
 sub read_string ( $class, $text = undef ) {
 	_croak( 'No text to parse' ) unless defined $text;
-	return bless { data => _parse( $text, 'the string' ) }, $class;
+	return bless _parse( $text, 'the string' ), $class;
 	}
 
 # the rest of the handle, or die if reading fails
@@ -197,6 +197,7 @@ sub _slurp ( $fh, $name ) {
 	return $text // '';
 	}
 
+# the object's hash: the data, and the section names in the text's order
 sub _parse ( $text, $source ) {
 	_croak( "Could not parse $source: it has a NUL character, so it may be undecoded UTF-16" )
 		if index( $text, "\0" ) >= 0;
@@ -206,8 +207,7 @@ sub _parse ( $text, $source ) {
 	$text =~ s/[ \t][;#](?:[ \t][^\n]*)?(?=\n|\z)//g
 		if index( $text, ';' ) >= 0 or index( $text, '#' ) >= 0;
 
-	my %config;
-	my $section;
+	my( %config, @order, $section );
 
 	# each match starts where the last one ended, and takes a whole line
 	while( 1 ) {
@@ -218,8 +218,8 @@ sub _parse ( $text, $source ) {
 		# Blank lines and comments. With + for the count, perl v5.36 warns about
 		# more than 65,534 of them. The next match takes any that are left.
 		next if $text =~ /\G(?:[ \t]*(?:[;#][^\n]*)?\n){1,1000}/gc;
-		# a section header
-		$section = $config{$1} //= {}, next
+		# a section header. push returns a true value.
+		$section = $config{$1} // ( push( @order, $1 ) && ( $config{$1} = {} ) ), next
 			if $text =~ /\G[ \t]*\[[ \t]*(?!\.[ \t]*\])([^\] \t\n](?:[^\]\n]*[^\] \t\n])?)[ \t]*\][ \t]*(?:[;#][^\n]*)?(?:\n|\z)/gc;
 		# the end, perhaps after a last line with no line ending
 		last if $text =~ /\G[ \t]*(?:[;#][^\n]*)?\z/gc;
@@ -230,7 +230,7 @@ sub _parse ( $text, $source ) {
 		_croak( "Syntax error at line $number of $source: '$line'" );
 		}
 
-	return \%config;
+	return { data => \%config, order => \@order };
 	}
 
 sub _croak ( $message ) {
@@ -341,8 +341,8 @@ L<Path::Tiny> or L<Mojo::File> object. An object that's also an open
 filehandle, such as one from L<File::Temp>, is used as a filehandle.
 
 It writes only the object's data, and ignores the file that you read. If
-you write over that file, its comments, blank lines, order, and spacing
-are gone. The output looks like this:
+you write over that file, its comments, blank lines, and spacing are
+gone, and so is the order of its keys. The output looks like this:
 
 	name=example
 
@@ -350,12 +350,15 @@ are gone. The output looks like this:
 	host=example.com
 	port=8080
 
-Global keys come first, and then the sections in sorted order, with a
-blank line between them. The keys in each section are in no particular
-order, and it can be different each time your program runs. There's no
-byte order mark. Every line in a file at a path ends in LF, on Windows
-too. For CRLF, use a handle with the C<:crlf> layer, which is the default
-for a handle on Windows.
+Global keys come first, and then the sections, with a blank line between
+them. The sections keep the order that they first had in the text you
+read, and new ones go at the end, in the order that you added them. The
+keys in each section are in no particular order, and it can be different
+each time your program runs.
+
+There's no byte order mark. Every line in a file at a path ends in LF, on
+Windows too. For CRLF, use a handle with the C<:crlf> layer, which is the
+default for a handle on Windows.
 
 A file at a path is always written as UTF-8, even if the text came through
 a handle with a layer for another encoding.

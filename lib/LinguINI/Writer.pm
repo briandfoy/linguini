@@ -31,6 +31,8 @@ You may redistribute this under the terms of the Artistic License 2.0.
 
 sub _set ( $self, $section, $key, $value ) {
 	my $string = _checked( $section, $key, $value );
+	push $self->{order}->@*, $section
+		unless $section eq LinguINI::GLOBAL or $self->{data}{$section};
 	$self->{data}{$section}{$key} = $string;
 	return 1;
 	}
@@ -58,7 +60,7 @@ sub _write ( $self, $target ) {
 		and ! ( ref $target and $INC{'overload.pm'} and overload::Method( $target, '""' ) );
 	my $name = $handle ? 'the filehandle' : "'$target'";
 
-	my $output = _text( $self->{data} );
+	my $output = _text( $self->{data}, $self->{order} );
 
 	# A handle that encodes gets characters, and everything else gets UTF-8. A
 	# tied handle doesn't encode. See read_fh about the glob.
@@ -76,16 +78,16 @@ sub _write ( $self, $target ) {
 	return 1;
 	}
 
-# Make the text of the data: global keys, then each section in sorted
-# order. The keys aren't sorted, since that takes longer.
+# Make the text of the data: global keys, then each section, in the order
+# given. The keys aren't sorted, since that takes longer.
 # With no space after the =, a value that starts with a comment marker,
 # such as the one from "e=; x", reads back the same.
-sub _text ( $data ) {
+sub _text ( $data, $order ) {
 	my $global = $data->{+LinguINI::GLOBAL} // {};
 	my $output = '';
 	$output .= "$_=$global->{$_}\n" foreach keys %$global;
 
-	foreach my $name ( sort grep $_ ne LinguINI::GLOBAL, keys %$data ) {
+	foreach my $name ( @$order ) {
 		$output .= "\n" if $output ne '';
 		$output .= "[$name]\n";
 		my $keys = $data->{$name};
@@ -108,7 +110,7 @@ sub _checked ( $section, $key, $value ) {
 	local $@;
 	my $read = eval {
 		local $SIG{__DIE__};  # the caller's hook is for the real error
-		LinguINI::_parse( "$key=$string\n$header", 'set' );
+		LinguINI::_parse( "$key=$string\n$header", 'set' )->{data};
 		};
 	my $got = $read->{+LinguINI::GLOBAL}{$key};
 	my $where = $section eq LinguINI::GLOBAL ? '' : " in section '$section'";
