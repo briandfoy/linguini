@@ -6,6 +6,7 @@ MANIFEST.SKIP
 Makefile.PL
 README.pod
 SECURITY.md
+bin/lintguini
 examples/placeholder.pl
 lib/LinguINI.pm
 lib/LinguINI/Lint.pm
@@ -13,6 +14,7 @@ lib/LinguINI/Writer.pm
 t/errors.t
 t/input.t
 t/lint.t
+t/lintguini.t
 t/load.t
 t/long_lines.t
 t/object.t

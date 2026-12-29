@@ -9,3 +9,4 @@ object.t
 set.t
 write.t
 lint.t
+lintguini.t

@@ -9,7 +9,9 @@ core modules. This file is not distributed.
 * `lib/LinguINI.pm` is the module, with its docs.
 * `lib/LinguINI/Writer.pm` is private to it, and has the code for `set`
   and `write`.
-* `$VERSION` is in both files.
+* `lib/LinguINI/Lint.pm` is the linter, and `bin/lintguini` prints what
+  it finds. LinguINI never loads it.
+* `$VERSION` is in all four of those files.
 * `Makefile.PL` is a modulino. Run it to build, or `require` it and call
   `arguments` to get the `WriteMakefile` data.
 * `t/` holds the tests, and `xt/` holds author tests.
@@ -20,7 +22,8 @@ core modules. This file is not distributed.
 
 * The minimum perl is v5.36 (`MIN_PERL_VERSION` in `Makefile.PL`).
 * The only runtime prerequisites are Carp and Scalar::Util, which come with
-  Perl. The module loads each one only when it needs it.
+  Perl. The module loads each one only when it needs it. `lintguini` also
+  uses Getopt::Long, and JSON::PP for `--json`, which come with Perl too.
 * Don't add anything that isn't in core, and nothing that involves Moose
   or Moo.
 
@@ -87,6 +90,9 @@ core modules. This file is not distributed.
   checks that.
 * The module doesn't change the caller's `$!`, `$@` (unless it dies),
   `$/`, or strings.
+* The linter has at least one error exactly when `read_file` refuses the
+  file's contents. It gives `_parse` one line at a time, so it repeats none
+  of the rules, and `t/lint.t` checks that they agree.
 
 ## Settled decisions
 

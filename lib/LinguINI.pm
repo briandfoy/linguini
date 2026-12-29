@@ -649,7 +649,7 @@ a NUL character.
 
 =head1 SEE ALSO
 
-L<Config::Tiny>, L<Config::IniFiles>, L<Config::INI>
+L<LinguINI::Lint>, L<lintguini>, L<Config::Tiny>, L<Config::IniFiles>, L<Config::INI>
 
 =head1 SOURCE AVAILABILITY
 
