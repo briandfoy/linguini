@@ -65,8 +65,9 @@ core modules. This file is not distributed.
 * `set` checks a key and value by parsing the lines that would hold
   them, so it always agrees with the parser. The key goes first, so both
   `set`s refuse one that starts with a byte order mark.
-* `write` builds its whole output and checks that it parses to the data
-  before it opens anything, so bad data can't damage a file.
+* `write` builds its whole output before it opens anything, but doesn't
+  check it. All the data comes from the parser or from `set`, which
+  refuses anything that wouldn't read back the same.
 * `write` takes an object that overloads `""` as a path, unless it's an
   open handle.
 * `write` writes only the data: global keys, then each section after a
@@ -126,8 +127,9 @@ core modules. This file is not distributed.
 * The linter depends on three of `_parse`'s rules: the line endings, what
   starts a header, and what isn't a comment. `lintguini` depends on what a
   `[.]` header looks like. Check those when you change `_parse`.
-* `_same` is two loops, since the data always has two levels. Calling
-  itself for each value took almost twice as long.
+* `write` used to parse its output and compare it with the data. brian had
+  that dropped, since it took about two thirds of the time and only caught
+  code that changes the object's hash itself.
 * The class methods' result is an object, so callers ask it for each part
   and don't depend on how it's stored.
 * `section` blesses the section's hash when it's called. Blessing each

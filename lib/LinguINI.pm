@@ -366,10 +366,12 @@ the layer encodes them. Any other handle, a tied one included, gets UTF-8
 bytes. If the layer's encoding can't hold one of the characters, Perl
 warns and writes an escape, such as C<\x{263a}>, in its place.
 
-Before it opens a file, C<write> checks that its text reads back as the
-object's data, so a problem with the data doesn't damage the file.
-It writes over the file in place, though, so an error while writing, such
-as a full disk, can leave part of a file.
+It writes over the file in place, so an error while writing, such as a
+full disk, can leave part of a file.
+
+C<set> checks each value, and C<write> doesn't check them again. Change
+values only with C<set>: if you change the object's hash yourself, you can
+write a file that reads back differently, or not at all.
 
 It returns true, and dies if it fails.
 

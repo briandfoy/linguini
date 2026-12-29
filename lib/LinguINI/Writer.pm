@@ -59,12 +59,6 @@ sub _write ( $self, $target ) {
 	my $name = $handle ? 'the filehandle' : "'$target'";
 
 	my $output = _text( $self->{data} );
-	my $read = eval {
-		local $SIG{__DIE__};
-		LinguINI::_parse( $output, 'the output' );
-		};
-	LinguINI::_croak( "Could not write $name: it would not read back the same" )
-		unless _same( $read, $self->{data} );
 
 	# A handle that encodes gets characters, and everything else gets UTF-8. A
 	# tied handle doesn't encode. See read_fh about the glob.
@@ -96,17 +90,6 @@ sub _text ( $data ) {
 		$output .= join '', "[$name]\n", map "$_=$data->{$name}{$_}\n", sort keys $data->{$name}->%*;
 		}
 	return $output;
-	}
-
-# true if the two have the same sections, keys, and strings
-sub _same ( $got, $want ) {
-	return if ! ref $got or keys %$got != keys %$want;
-	foreach my $name ( keys %$want ) {
-		my( $read, $data ) = ( $got->{$name}, $want->{$name} );
-		return if ! ref $read or keys %$read != keys %$data
-			or grep ref $data->{$_} || ! defined $read->{$_} || $read->{$_} ne $data->{$_}, keys %$data;
-		}
-	return 1;
 	}
 
 # Return the value as a string, or die if it wouldn't read back the same

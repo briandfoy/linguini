@@ -343,28 +343,6 @@ subtest 'wide characters to a path' => sub {
 	is slurp( $path ), "a=\xE2\x98\xBA\n", 'they\'re encoded';
 	};
 
-subtest 'data that would not read back' => sub {
-	my $path = make_file( "old\n" );
-
-	# changing a section object's hash isn't supported, but it gets past set
-	foreach my $row (
-		[ 'a newline that adds a key',   sub ( $s ) { $s->{a} = "1\nb = 2" } ],
-		[ 'a newline that adds a section', sub ( $s ) { $s->{a} = "1\n[t]" } ],
-		[ 'a comment in a value',        sub ( $s ) { $s->{a} = '1 ; c' } ],
-		[ 'a reference',                 sub ( $s ) { $s->{a} = [] } ],
-		) {
-		my( $label, $change ) = @$row;
-		my $config = $class->read_string( "[s]\na=1\n" );
-		$change->( $config->section( 's' ) );
-
-		my $line = __LINE__ + 1;
-		ok ! eval { $config->write( $path ); 1 }, "write dies for $label";
-		like $@, qr/\ACould not write '\Q$path\E': it would not read back the same at \Q$0\E line $line\b/,
-			'the message says why';
-		is slurp( $path ), "old\n", 'the file keeps its old contents';
-		}
-	};
-
 subtest 'leaves the caller\'s variables alone' => sub {
 	my $config = $class->read_string( "a=1\n[s]\n" );
 	$config->set( 's', 'b', 2 );
@@ -399,16 +377,6 @@ subtest 'reading a handle leaves $@ alone' => sub {
 	$@ = "keep\n";
 	$class->read_fh( $fh );
 	is $@, "keep\n", '$@ is unchanged';
-	};
-
-subtest 'a __DIE__ hook sees only the real error' => sub {
-	my $config = $class->read_string( "[s]\na=1\n" );
-	$config->section( 's' )->{a} = "1\n[";
-
-	my @seen;
-	local $SIG{__DIE__} = sub { push @seen, @_ };
-	ok ! eval { $config->write( "$dir/hook.out" ); 1 }, 'write dies';
-	is_deeply \@seen, [ $@ ], 'the hook ran once, with the error';
 	};
 
 subtest 'the first write in a process' => sub {
