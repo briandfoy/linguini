@@ -156,6 +156,10 @@ core modules. This file is not distributed.
 * Decoding and encoding use `utf8::decode` and `utf8::encode`, which are
   built in. `Encode` would be another module to load. `utf8::decode` also
   takes surrogates and code points above U+10FFFF.
+* `read_file` opens the file and calls `read_fh` with the handle and the
+  path. The path is private to them. It's for the messages, and it means
+  that the handle is known to be open, so reading a file doesn't load
+  Scalar::Util, which takes almost 2 ms.
 * `read_string` goes straight to `_parse`, not through a handle, since
   perl can't open a string with characters over 0xFF.
 * `write` finds a tied handle with `tied`, since perl shows the layers of a

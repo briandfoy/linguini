@@ -125,13 +125,13 @@ subtest 'bytes that aren\'t UTF-8' => sub {
 
 		my $line = __LINE__ + 1;
 		ok ! eval { $class->read_file( $path ); 1 }, "read_file dies for text $i";
-		like $@, qr/\ACould not read '\Q$path\E': it isn't UTF-8 at \Q$0\E line $line\b/,
+		like $@, qr/\ACould not read '\Q$path\E': it isn't UTF-8 bytes at \Q$0\E line $line\b/,
 			'the message names the file and the caller';
 
 		my $fh = open_file( $path );
 		$line = __LINE__ + 1;
 		ok ! eval { $class->read_fh( $fh ); 1 }, "read_fh dies for text $i";
-		like $@, qr/\ACould not read the filehandle: it didn't give UTF-8 bytes at \Q$0\E line $line\b/,
+		like $@, qr/\ACould not read the filehandle: it isn't UTF-8 bytes at \Q$0\E line $line\b/,
 			'the message names the handle and the caller';
 		}
 	};
@@ -334,7 +334,7 @@ subtest 'a handle that decodes' => sub {
 		my $fh = open_file( make_file( 'decodes.ini', $bytes ), "<$layer" );
 		my $line = __LINE__ + 1;
 		ok ! eval { $class->read_fh( $fh ); 1 }, "read_fh dies for $label through $layer";
-		like $@, qr/\ACould not read the filehandle: it didn't give UTF-8 bytes at \Q$0\E line $line\b/,
+		like $@, qr/\ACould not read the filehandle: it isn't UTF-8 bytes at \Q$0\E line $line\b/,
 			'the message says so';
 		}
 
@@ -356,7 +356,7 @@ subtest 'a tied handle gives bytes' => sub {
 	tie *TIED, 'TiedHandle', "a=\x{263A}\n";
 	my $line = __LINE__ + 1;
 	ok ! eval { $class->read_fh( \*TIED ); 1 }, 'text that\'s already decoded dies';
-	like $@, qr/\ACould not read the filehandle: it didn't give UTF-8 bytes at \Q$0\E line $line\b/, 'the message says so';
+	like $@, qr/\ACould not read the filehandle: it isn't UTF-8 bytes at \Q$0\E line $line\b/, 'the message says so';
 	untie *TIED;
 	};
 

@@ -118,10 +118,7 @@ sub read_file ( $class, $path = undef ) {
 
 	local $!;
 	open my $fh, '<:raw', $path or _croak( "Could not open '$path': $!" );
-
-	my $text = _slurp( $fh, "'$path'" );
-	utf8::decode( $text ) or _croak( "Could not read '$path': it isn't UTF-8" );
-	return bless _parse( $text, $path ), $class;
+	return $class->read_fh( $fh, $path );
 	}
 
 =item read_fh( $fh )
@@ -146,15 +143,18 @@ and never parses just the part it got.
 
 =cut
 
-sub read_fh ( $class, $fh = undef ) {
+# Only read_file gives a path, which is for the messages. It has just opened
+# the handle, so there's no need to load Scalar::Util to check it.
+sub read_fh ( $class, $fh = undef, $path = undef ) {
 	local( $!, $@ );
-	require Scalar::Util;
-	_croak( 'Not an open filehandle' ) unless defined Scalar::Util::openhandle( $fh );
+	require Scalar::Util unless defined $path;
+	_croak( 'Not an open filehandle' )
+		unless defined $path or defined Scalar::Util::openhandle( $fh );
 
-	my $text = _slurp( $fh, 'the filehandle' );
-	utf8::decode( $text )
-		or _croak( "Could not read the filehandle: it didn't give UTF-8 bytes" );
-	return bless _parse( $text, 'the filehandle' ), $class;
+	my $name = defined $path ? "'$path'" : 'the filehandle';
+	my $text = _slurp( $fh, $name );
+	utf8::decode( $text ) or _croak( "Could not read $name: it isn't UTF-8 bytes" );
+	return bless _parse( $text, $path // $name ), $class;
 	}
 
 =item read_string( $text )
