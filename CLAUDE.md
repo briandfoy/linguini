@@ -21,8 +21,10 @@ core modules. This file is not distributed.
 ## Perl and prerequisites
 
 * The minimum perl is v5.36 (`MIN_PERL_VERSION` in `Makefile.PL`).
-* The only runtime prerequisites are Carp and Scalar::Util, which come with
-  Perl. The module loads each one only when it needs it. `lintguini` also
+* The only runtime prerequisites are Carp, Scalar::Util, and
+  PerlIO::encoding, which come with Perl. The module loads each one only
+  when it needs it. PerlIO::encoding, which loads Encode, is for the layer
+  that `read_file` uses. `lintguini` also
   uses Getopt::Long, and JSON::PP for `--json`, which come with Perl too.
 * Don't add anything that isn't in core, and nothing that involves Moose
   or Moo.
@@ -47,11 +49,16 @@ core modules. This file is not distributed.
 * LinguINI reads and writes only UTF-8. Anyone who wants something else
   converts it.
 * Every section name, key, and value that the module returns is a decoded
-  string. `read_file` dies if the file isn't UTF-8, and `set` takes
-  decoded strings.
-* The handle for `read_fh` has to give UTF-8 bytes, and it dies if it
-  doesn't. It doesn't look at the handle's layers. brian: "it's either
-  UTF-8 or it's their fault". `read_string` takes characters.
+  string, and `set` takes decoded strings.
+* `read_file` opens the file with `:encoding(UTF-8)`. brian: "open with
+  :encoding(UTF-8), and do not decode in read_fh. It's already decoded."
+  For bytes that aren't UTF-8, perl warns and puts escapes such as `\xE9` in
+  the strings, and nothing dies. brian chose this over `:utf8` with
+  `utf8::valid`, knowing that, and knowing that loading Encode takes about
+  6.6 ms.
+* The handle for `read_fh` has to give decoded text, and `read_fh` doesn't
+  decode it, check it, or look at the handle's layers. brian: "it's either
+  UTF-8 or it's their fault". `read_string` takes decoded text too.
 * The object is a hash with `data`, the hash of hashes, and `order`, the
   section names in the order they first came in the text. Each name is in
   `order` once, `GLOBAL` never is, and `set` adds a new section to the end.
@@ -72,16 +79,16 @@ core modules. This file is not distributed.
   open handle.
 * `write` writes only the data: global keys, then each section after a
   blank line, as `key=value` lines that end in LF. To a path, it
-  uses `:raw`, so they end in LF on Windows too. `read_file` doesn't use
-  `:raw`, since the parser takes any line ending. The linter does, since it
-  reports mixed ones.
+  uses `:raw`, so they end in LF on Windows too. The linter reads with
+  `:raw`, since it reports mixed line endings.
 * `write` keeps the sections in order. brian: "it's very important that
   sections retain their order". The keys are in any order, so tests can't
   depend on it. brian: "don't sort the keys."
 * `write` can write everything that the `read_*` methods can read, and it
   reads back the same. The one exception is a key that starts with a byte
   order mark, as when someone joins two files: the mark is lost if that key
-  comes first. brian: "that's their fault".
+  comes first. brian: "that's their fault". `read_file` also gives escapes
+  for surrogates and noncharacters, which the layer refuses.
 * `set` and `write` leave the caller's `$@`, `$!`, `$/`, `$,`, and `$\`
   unchanged.
 * Getting something that isn't there returns `undef`, and never dies or
@@ -89,7 +96,7 @@ core modules. This file is not distributed.
   does warn, since that's a mistake in the caller's code.
 * `as_hash` returns a new, unblessed copy of the data.
 * Every input gives the right answer or a clear error, never a silent
-  guess.
+  guess. The exception is text that isn't UTF-8.
 * A read that fails partway dies with the system's error. The module
   never parses part of a file. A good read can leave `$!` set, so data
   is refused only when the handle also reports an error.
@@ -100,9 +107,10 @@ core modules. This file is not distributed.
 * The module doesn't change the caller's `$!`, `$@` (unless it dies),
   `$/`, or strings.
 * The linter has at least one error exactly when `read_file` refuses the
-  file's contents. It gives `_parse` one line at a time, so it repeats only
-  three of the parser's rules: the line endings, what starts a header, and
-  what isn't a comment. `t/lint.t` checks that they agree about errors.
+  file's contents, or when the file isn't UTF-8. It gives `_parse` one
+  line at a time, so it repeats only three of the parser's rules: the line
+  endings, what starts a header, and what isn't a comment. `t/lint.t`
+  checks that they agree about errors.
 
 ## Settled decisions
 
@@ -153,14 +161,13 @@ core modules. This file is not distributed.
   which would be another scope.
 * brian's rule: "we document that we only read and write UTF-8. If they
   want something else, they have to convert". So there are no options, not
-  even for the encoding. For `write`, a handle with an encoding layer is
-  one way to convert.
-* Decoding and encoding use `utf8::decode` and `utf8::encode`, which are
-  built in. `Encode` would be another module to load. `utf8::decode` also
-  takes surrogates and code points above U+10FFFF.
+  even for the encoding. A handle with an encoding layer is one way to
+  convert.
+* `write` encodes with `utf8::encode`, and the linter decodes with
+  `utf8::decode`, since both are built in.
 * `read_file` opens the file and calls `read_fh` with the handle and the
   path. The path is private to them. It's for the messages, and it means
-  that the handle is known to be open, so reading a file doesn't load
+  that the handle is known to be open, so `read_file` doesn't load
   Scalar::Util, which takes almost 2 ms.
 * `read_string` goes straight to `_parse`, not through a handle, since
   perl can't open a string with characters over 0xFF.

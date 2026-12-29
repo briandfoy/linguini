@@ -162,11 +162,11 @@ subtest 'text from each kind of handle goes to a path' => sub {
 	my $source = make_file( $bytes );
 
 	foreach my $row (
-		[ 'a lexical handle',    sub { open_source( '<', $source ) } ],
-		[ 'an IO reference',     sub { *{ open_source( '<', $source ) }{IO} } ],
-		[ 'an IO::File object',  sub { IO::File->new( $source, '<' ) } ],
-		[ 'a glob',              sub { open SOURCE_GLOB, '<', $source or die; *SOURCE_GLOB } ],
-		[ 'an in-memory handle', sub { open my $fh, '<', \$bytes or die; $fh } ],
+		[ 'a lexical handle',    sub { open_source( '<:encoding(UTF-8)', $source ) } ],
+		[ 'an IO reference',     sub { *{ open_source( '<:utf8', $source ) }{IO} } ],
+		[ 'an IO::File object',  sub { IO::File->new( $source, '<:utf8' ) } ],
+		[ 'a glob',              sub { open SOURCE_GLOB, '<:utf8', $source or die; *SOURCE_GLOB } ],
+		[ 'an in-memory handle', sub { open my $fh, '<:utf8', \$bytes or die; $fh } ],
 		) {
 		my( $label, $open ) = @$row;
 		is written( $class->read_fh( $open->() ) ), $bytes, $label;
@@ -256,7 +256,7 @@ subtest 'writes to a handle' => sub {
 
 subtest 'writes decoded text to a handle' => sub {
 	my $path = make_file( "\xEF\xBB\xBF; \xE2\x98\xBA\n\xC3\xA9 = \xC3\xA9 ; c\n" );
-	open my $in, '<:raw', $path or die "Could not open '$path': $!";
+	open my $in, '<:raw:encoding(UTF-8)', $path or die "Could not open '$path': $!";
 	my $config = $class->read_fh( $in );
 	$config->set( '.', "\xE9", "\x{263A}" );
 
