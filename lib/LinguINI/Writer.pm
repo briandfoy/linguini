@@ -84,8 +84,6 @@ sub _text ( $data ) {
 	my $global = $data->{+LinguINI::GLOBAL} // {};
 	my $output = '';
 	$output .= "$_=$global->{$_}\n" foreach keys %$global;
-	# only a blank line keeps this from being the file's byte order mark
-	$output = "\n$output" if $output =~ /\A\x{FEFF}/;
 
 	foreach my $name ( sort grep $_ ne LinguINI::GLOBAL, keys %$data ) {
 		$output .= "\n" if $output ne '';

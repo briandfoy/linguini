@@ -76,7 +76,9 @@ core modules. This file is not distributed.
   on the order of the keys. `read_file` uses `:raw`, and so does `write` to
   a path.
 * `write` can write everything that the `read_*` methods can read, and it
-  reads back the same.
+  reads back the same. The one exception is a key that starts with a byte
+  order mark, as when someone joins two files: the mark is lost if that key
+  comes first. brian: "that's their fault".
 * `set` and `write` leave the caller's `$@`, `$!`, `$/`, `$,`, and `$\`
   unchanged.
 * Getting something that isn't there returns `undef`, and never dies or
