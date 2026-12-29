@@ -229,16 +229,10 @@ subtest 'the caller\'s things stay the same' => sub {
 	is_deeply \@died, [], 'the __DIE__ handler is not called';
 	};
 
-# There's an error exactly when LinguINI refuses a file, or when it isn't
-# UTF-8, which LinguINI doesn't refuse
-sub reads ( $path ) {
-	local $SIG{__WARN__} = sub {};
-	return eval { LinguINI->read_file( $path ); 1 };
-	}
-
+# LinguINI refuses a file exactly when there's an error
 sub agrees ( $text ) {
 	my $path = make_file( 'agree.ini', $text );
-	my $read = reads( $path ) && utf8::decode( my $copy = $text );
+	my $read = eval { LinguINI->read_file( $path ); 1 };
 	my $errors = grep $_->{level} eq 'error', $class->check_file( $path )->@*;
 	return !! $read != !! $errors;
 	}
@@ -289,7 +283,7 @@ subtest 'agrees with the parser about random texts' => sub {
 		push @differ, $text unless agrees( $text );
 		my $decoded = $text;
 		push @differ, $text if utf8::decode( $decoded ) and ! agrees_about_string( $decoded );
-		$refused++ unless reads( "$dir/agree.ini" );
+		$refused++ unless eval { LinguINI->read_file( "$dir/agree.ini" ); 1 };
 		}
 
 	is_deeply \@differ, [], 'no text differs';

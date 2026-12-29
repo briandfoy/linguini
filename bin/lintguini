@@ -1,6 +1,6 @@
 #!/usr/bin/perl
 use v5.36;
-no warnings 'utf8';  # a file can have surrogates
+no warnings 'utf8';  # a file can have surrogates, which LinguINI takes
 
 use Getopt::Long;
 use LinguINI::Lint;
@@ -154,8 +154,7 @@ This checks each file that you give it with L<LinguINI::Lint>, and prints
 each problem on a line, with the file name and line number. It never
 changes a file. L<LinguINI::Lint> describes each type of problem.
 
-An error means that L<LinguINI> refuses the file, or that the file isn't
-UTF-8. A warning is for
+An error means that L<LinguINI> refuses the file. A warning is for
 something that it accepts, but that probably isn't what you meant.
 
 =head2 Options

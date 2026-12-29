@@ -106,18 +106,10 @@ Reads the file at C<$path>, which has to be UTF-8, and returns its
 object. The section names, keys, and values are decoded strings. As for
 C<write>, C<$path> can also be an object that stringifies to a path.
 
-It dies if there's no file name (C<$path> is undefined or empty), or if it
-can't open or read the file. The message names the file, and has the
-system's reason if the system gave one. If a read fails partway, it dies,
-and never parses just the part it got.
-
-It opens the file with Perl's C<:encoding(UTF-8)> layer. If the file has
-bytes that aren't UTF-8, Perl warns and puts escapes such as C<\xE9> in
-their place, and those are in the strings that you get. A character that's
-cut off at the end of the file is dropped with no warning. Surrogates and
-noncharacters, such as U+FFFF, become escapes too. If you then write over
-that file, its original bytes are gone. The L<lintguini>
-program reports the lines with bytes that aren't UTF-8.
+It dies if there's no file name (C<$path> is undefined or empty), if it
+can't open or read the file, or if the file isn't UTF-8. The message
+names the file, and has the system's reason if the system gave one. If a
+read fails partway, it dies, and never parses just the part it got.
 
 =cut
 
@@ -125,7 +117,7 @@ sub read_file ( $class, $path = undef ) {
 	_croak( 'No file name' ) unless defined $path and length $path;
 
 	local $!;
-	open my $fh, '<:encoding(UTF-8)', $path or _croak( "Could not open '$path': $!" );
+	open my $fh, '<:raw', $path or _croak( "Could not open '$path': $!" );
 	return $class->read_fh( $fh, $path );
 	}
 
@@ -139,18 +131,15 @@ all of its text then. Your own setting of C<$/> doesn't matter.
 
 Line numbers in errors count from where the reading started.
 
-The handle has to give decoded text, so open the file with a layer that
-decodes it:
+The handle has to give UTF-8 bytes. LinguINI decodes them, so open the
+file without a layer that decodes, such as C<:utf8> or
+C<:encoding(UTF-8)>. If you have text that's already decoded, use
+C<read_string>.
 
-	open my $fh, '<:encoding(UTF-8)', 'app.ini' or die "Could not open: $!";
-
-LinguINI doesn't decode what it reads. If the handle gives bytes, each
-byte becomes a character: C<é> in the file comes out as C<Ã©>, with no
-error.
-
-It dies if C<$fh> isn't an open filehandle (a file name isn't one) or if
-reading fails. The message has the system's reason if the system gave one.
-If a read fails partway, it dies, and never parses just the part it got.
+It dies if C<$fh> isn't an open filehandle (a file name isn't one), if
+reading fails, or if what it reads isn't UTF-8 bytes. The message has the
+system's reason if the system gave one. If a read fails partway, it dies,
+and never parses just the part it got.
 
 =cut
 
@@ -164,6 +153,7 @@ sub read_fh ( $class, $fh = undef, $path = undef ) {
 
 	my $name = defined $path ? "'$path'" : 'the filehandle';
 	my $text = _slurp( $fh, $name );
+	utf8::decode( $text ) or _croak( "Could not read $name: it isn't UTF-8 bytes" );
 	return bless _parse( $text, $path // $name ), $class;
 	}
 
@@ -575,11 +565,11 @@ value to it:
 	print $config->get( 'server', 'owner' ), "\n";
 	$config->write( 'app.ini' );
 
-A handle with an encoding layer is one way to convert. Open the file with
-the layer for its encoding, such as C<:encoding(cp1252)>, and give the
-handle to C<read_fh>. To convert as you write, give C<write> a handle with
-an encoding layer. If you open a file for writing yourself, that empties
-it, so read it first, and it stays empty if C<write> then dies.
+To convert a file as you read it, open it with an encoding layer, read all
+of its text yourself, and give that to C<read_string>. C<read_fh> takes
+only UTF-8 bytes. To convert as you write, give C<write> a handle with an
+encoding layer. If you open a file for writing yourself, that empties it,
+so read it first, and it stays empty if C<write> then dies.
 
 =head1 DIFFERENCES FROM CONFIG::TINY
 

@@ -72,11 +72,10 @@ my %WriteMakefile = (
 		},
 
 	'PREREQ_PM' => {
-		'Carp'             => '0',
-		'Getopt::Long'     => '0',
-		'JSON::PP'         => '0',
-		'PerlIO::encoding' => '0',
-		'Scalar::Util'     => '0',
+		'Carp'         => '0',
+		'Getopt::Long' => '0',
+		'JSON::PP'     => '0',
+		'Scalar::Util' => '0',
 		},
 
 	'EXE_FILES' => [ 'bin/lintguini' ],

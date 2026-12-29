@@ -1,6 +1,6 @@
 package LinguINI::Lint;
 use v5.36;
-no warnings 'utf8';  # a file or string can have surrogates
+no warnings 'utf8';  # a file can have surrogates, which LinguINI takes
 
 use LinguINI ();
 
@@ -39,8 +39,7 @@ that probably aren't what you meant. It never changes a file, and it has
 no options.
 
 There's at least one problem with the level C<error> exactly when
-L<LinguINI> would refuse the contents, or when a file isn't UTF-8, which
-C<read_file> only warns about. The L<lintguini> program prints the
+L<LinguINI> would refuse the contents. The L<lintguini> program prints the
 problems.
 
 =head2 Methods
@@ -216,16 +215,14 @@ order of the lists below.
 
 =head2 Errors
 
-L<LinguINI> refuses a file with any of these, except for C<not-utf8>. A
-line with an error has no warnings.
+L<LinguINI> refuses a file with any of these. A line with an error has no
+warnings.
 
 =over 4
 
 =item not-utf8
 
 The line has bytes that aren't UTF-8. This comes only from C<check_file>.
-C<read_file> reads the file, but Perl warns and puts escapes in place of
-the bytes.
 
 =item nul
 

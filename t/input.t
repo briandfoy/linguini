@@ -66,7 +66,7 @@ subtest 'every method returns decoded strings' => sub {
 
 	foreach my $row (
 		[ 'read_file',   $class->read_file( $path ) ],
-		[ 'read_fh',     $class->read_fh( open_file( $path, '<:encoding(UTF-8)' ) ) ],
+		[ 'read_fh',     $class->read_fh( open_file( $path ) ) ],
 		[ 'read_string', $class->read_string( $text ) ],
 		) {
 		my( $method, $config ) = @$row;
@@ -81,20 +81,17 @@ subtest 'every method returns decoded strings' => sub {
 
 subtest 'every kind of handle gives the same strings' => sub {
 	my $utf8     = make_file( 'layers.ini', "\xC3\xA9 = \xE2\x82\xAC\n" );
-	my $cp1252   = make_file( 'cp1252.ini', "\xE9 = \x80\n" );
 	my $expected = { '.' => { "\xE9" => "\x{20AC}" } };
 
-	foreach my $row (
-		[ $utf8, '<:utf8' ], [ $utf8, '<:encoding(UTF-8)' ], [ $utf8, '<:encoding(utf8)' ],
-		[ $utf8, '<:encoding(UTF-8):crlf' ], [ $cp1252, '<:encoding(cp1252)' ],
+	foreach my $mode (
+		'<', '<:raw', '<:crlf', '<:utf8:bytes',
 		) {
-		my( $path, $mode ) = @$row;
-		is_deeply $class->read_fh( open_file( $path, $mode ) )->as_hash, $expected, $mode;
+		is_deeply $class->read_fh( open_file( $utf8, $mode ) )->as_hash, $expected, $mode;
 		}
 
-	my $object = IO::File->new( $utf8, '<:utf8' ) or die "Could not open '$utf8': $!";
+	my $object = IO::File->new( $utf8, '<' ) or die "Could not open '$utf8': $!";
 	is_deeply $class->read_fh( $object )->as_hash, $expected, 'an IO::File object';
-	is_deeply $class->read_fh( *{ open_file( $utf8, '<:utf8' ) }{IO} )->as_hash, $expected, 'an IO reference';
+	is_deeply $class->read_fh( *{ open_file( $utf8 ) }{IO} )->as_hash, $expected, 'an IO reference';
 	};
 
 subtest 'a byte order mark is ignored' => sub {
@@ -102,7 +99,7 @@ subtest 'a byte order mark is ignored' => sub {
 
 	foreach my $row (
 		[ 'read_file', $class->read_file( $path ) ],
-		[ 'read_fh', $class->read_fh( open_file( $path, '<:encoding(UTF-8)' ) ) ],
+		[ 'read_fh', $class->read_fh( open_file( $path ) ) ],
 		[ 'read_string', $class->read_string( "\x{FEFF}a=1\n" ) ],
 		) {
 		my( $label, $config ) = @$row;
@@ -119,27 +116,24 @@ subtest 'read_string takes characters' => sub {
 	is $class->read_string( "a=\xC3\xA9" )->global( 'a' ), "\xC3\xA9", 'it doesn\'t decode';
 	};
 
-subtest 'bytes that aren\'t UTF-8 in a file' => sub {
-	foreach my $row (
-		[ 'Latin-1',                  "a=caf\xE9 x\nb=2\n", { a => 'caf\\xE9 x', b => 2 }, 1 ],
-		[ 'an overlong form',         "a=\xC0\xAF\n",       { a => '\\xC0\\xAF' },         1 ],
-		[ 'a lone continuation byte', "\x80=1\n",           { '\\x80' => 1 },              1 ],
-		[ 'a cut off character',      "a=1\nb=x\xC3",       { a => 1, b => 'x' },          0 ],
-		) {
-		my( $label, $bytes, $expected, $warnings ) = @$row;
-		my @got;
-		local $SIG{__WARN__} = sub { push @got, @_ };
-		my $config = $class->read_file( make_file( 'not_utf8.ini', $bytes ) );
-		is_deeply $config->as_hash, { '.' => $expected }, "$label: perl puts in escapes";
-		is scalar( grep /does not map to Unicode/, @got ), $warnings, "$label: the warnings";
-		is scalar @got, $warnings, "$label: no other warnings";
-		}
+# Latin-1, a lone lead byte, an overlong form, a lone continuation byte, UTF-16
+my @not_utf8 = ( "a=\xE9\n", "a=1\n; \xC3", "a=\xC0\xAF\n", "\x80=1\n", "\xFF\xFEa\0=\0001\0" );
 
-	my $path = make_file( 'utf16.ini', "\xFF\xFEa\0=\0001\0" );
-	local $SIG{__WARN__} = sub {};
-	my $line = __LINE__ + 1;
-	ok ! eval { $class->read_file( $path ); 1 }, 'UTF-16 dies';
-	like $@, qr/\ACould not parse \Q$path\E: it has a NUL character.* at \Q$0\E line $line\b/, 'the message says why';
+subtest 'bytes that aren\'t UTF-8' => sub {
+	foreach my $i ( 0 .. $#not_utf8 ) {
+		my $path = make_file( "not_utf8_$i.ini", $not_utf8[$i] );
+
+		my $line = __LINE__ + 1;
+		ok ! eval { $class->read_file( $path ); 1 }, "read_file dies for text $i";
+		like $@, qr/\ACould not read '\Q$path\E': it isn't UTF-8 bytes at \Q$0\E line $line\b/,
+			'the message names the file and the caller';
+
+		my $fh = open_file( $path );
+		$line = __LINE__ + 1;
+		ok ! eval { $class->read_fh( $fh ); 1 }, "read_fh dies for text $i";
+		like $@, qr/\ACould not read the filehandle: it isn't UTF-8 bytes at \Q$0\E line $line\b/,
+			'the message names the handle and the caller';
+		}
 	};
 
 subtest 'reads from the current line' => sub {
@@ -324,29 +318,62 @@ subtest 'the old name is gone' => sub {
 	ok ! $class->can( 'read_handle' ), 'there is no read_handle';
 	};
 
-subtest 'read_fh doesn\'t decode' => sub {
-	my $path = make_file( 'bytes.ini', "a=\xC3\xA9\n" );
-	is $class->read_fh( open_file( $path ) )->global( 'a' ), "\xC3\xA9", 'a handle that gives bytes';
+# it has to give bytes, and decoding twice never works for these
+subtest 'a handle that decodes' => sub {
+	local $SIG{__WARN__} = sub {};  # perl warns about the bad bytes too
 
-	foreach my $value ( "\xC3\xA9", "\x{263A}" ) {
-		tie *TIED, 'TiedHandle', "a=$value\n";
-		is $class->read_fh( \*TIED )->global( 'a' ), $value, 'a tied handle';
-		untie *TIED;
+	foreach my $row (
+		[ 'an accent',            "a = caf\xC3\xA9\n",           ':utf8' ],
+		[ 'an accent',            "a = caf\xC3\xA9\n",           ':encoding(UTF-8)' ],
+		[ 'a wide character',     "a = \xE2\x98\xBA\n",          ':encoding(UTF-8)' ],
+		[ 'Latin-1',              "a = caf\xE9\n",               ':encoding(cp1252)' ],
+		[ 'a bad byte',           "a = caf\xE9\nb = 2\nc = 3\n", ':utf8' ],
+		[ 'a cut off character',  "a = xy\xE2\x82",              ':utf8' ],
+		) {
+		my( $label, $bytes, $layer ) = @$row;
+		my $fh = open_file( make_file( 'decodes.ini', $bytes ), "<$layer" );
+		my $line = __LINE__ + 1;
+		ok ! eval { $class->read_fh( $fh ); 1 }, "read_fh dies for $label through $layer";
+		like $@, qr/\ACould not read the filehandle: it isn't UTF-8 bytes at \Q$0\E line $line\b/,
+			'the message says so';
 		}
+
+	my $fh = open_file( make_file( 'decodes.ini', "a = 1\n" ), '<:encoding(UTF-8)' );
+	is_deeply $class->read_fh( $fh )->as_hash, { '.' => { a => 1 } }, 'ASCII is the same either way';
 	};
 
-subtest 'read_string loads nothing else' => sub {
+subtest 'a tied handle gives bytes' => sub {
+	tie *TIED, 'TiedHandle', "a=\xC3\xA9\n";
+	is $class->read_fh( \*TIED )->global( 'a' ), "\xE9", 'they\'re decoded';
+	untie *TIED;
+
+	open DECODING, '<:utf8', $0 or die "Could not open '$0': $!";
+	tie *DECODING, 'TiedHandle', "a=\xC3\xA9\n";
+	is $class->read_fh( \*DECODING )->global( 'a' ), "\xE9", 'tied over a handle that decodes';
+	untie *DECODING;
+	close DECODING;
+
+	tie *TIED, 'TiedHandle', "a=\x{263A}\n";
+	my $line = __LINE__ + 1;
+	ok ! eval { $class->read_fh( \*TIED ); 1 }, 'text that\'s already decoded dies';
+	like $@, qr/\ACould not read the filehandle: it isn't UTF-8 bytes at \Q$0\E line $line\b/, 'the message says so';
+	untie *TIED;
+	};
+
+subtest 'reading loads nothing else' => sub {
 	my $lib  = $INC{'LinguINI.pm'} =~ s/LinguINI\.pm\z//r;
+	my $path = make_file( 'loads.ini', "\xEF\xBB\xBF\xC3\xA9 = \xE2\x98\xBA ; c\r\n" );
 	my $script = make_file( 'loads.pl', <<~'PERL' );
 		use v5.36;
 		use LinguINI;
 		my $before = join ',', sort keys %INC;
+		LinguINI->read_file( $ARGV[0] );
 		LinguINI->read_string( "a = 1 ; c\r\n" );
 		my $after = join ',', sort keys %INC;
 		print $before eq $after ? 'nothing' : $after;
 		PERL
 
-	open my $out, '-|', $^X, "-I$lib", $script or die "Could not run perl: $!";
+	open my $out, '-|', $^X, "-I$lib", $script, $path or die "Could not run perl: $!";
 	is scalar readline( $out ), 'nothing', 'no other files';
 	ok close $out, 'the process worked';
 	};
