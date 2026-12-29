@@ -29,7 +29,7 @@ LinguINI - A lean INI file reader and writer
 
 	$config->set( 'server', 'port', 8080 );
 	$config->section( 'server' )->set( 'host', 'example.com' );
-	$config->write( 'app.ini' );           # comments and order stay
+	$config->write( 'app.ini' );           # only the data, no comments
 
 =head1 DESCRIPTION
 
@@ -66,11 +66,13 @@ The C<as_hash> method gives you the same data as a plain hash of hashes:
 
 The C<.> entry is there only if the file has global keys.
 
-You can change the object with C<set> and save it with C<write>, which
-keeps the file's comments and order. LinguINI has no options, and it
-doesn't delete keys or sections, list them in the file's order,
-interpolate values, include other files, read here-documents, continue
-lines, or give values types.
+You can change the object with C<set> and save it with C<write>. The
+object has only the data, so if you write over the file that you read,
+you lose its comments and order.
+
+LinguINI has no options, and it doesn't delete keys or sections, list
+them in the file's order, interpolate values, include other files, read
+here-documents, continue lines, or give values types.
 
 =head1 METHODS
 
@@ -119,7 +121,7 @@ sub read_file ( $class, $path = undef ) {
 
 	my $text = _slurp( $fh, "'$path'" );
 	utf8::decode( $text ) or _croak( "Could not read '$path': it isn't UTF-8" );
-	return bless { data => _parse( $text, $path ), text => $text }, $class;
+	return bless { data => _parse( $text, $path ) }, $class;
 	}
 
 =item read_fh( $fh )
@@ -164,7 +166,7 @@ sub read_fh ( $class, $fh = undef ) {
 	my $text = _slurp( $fh, 'the filehandle' );
 	_croak( "Could not read the filehandle: it isn't UTF-8" )
 		unless @layers && $layers[-1] eq 'utf8' ? utf8::valid( $text ) : utf8::decode( $text );
-	return bless { data => _parse( $text, 'the filehandle' ), text => $text }, $class;
+	return bless { data => _parse( $text, 'the filehandle' ) }, $class;
 	}
 
 =item read_string( $text )
@@ -182,7 +184,7 @@ It dies if C<$text> is undefined.
 
 sub read_string ( $class, $text = undef ) {
 	_croak( 'No text to parse' ) unless defined $text;
-	return bless { data => _parse( $text, 'the string' ), text => $text }, $class;
+	return bless { data => _parse( $text, 'the string' ) }, $class;
 	}
 
 # the rest of the handle, or die if reading fails
@@ -289,13 +291,8 @@ or with a space or tab at either end
 
 =item *
 
-a value or key with S<C< ; >> or S<C< # >> in it, or that ends with
-S<C< ;>> or S<C< #>>
-
-=item *
-
-a value that starts with C<;> or C<#> and then a space, or is only that
-character
+a value or key with S<C< ; >> or S<C< # >> in it, or a value that ends
+with S<C< ;>> or S<C< #>>
 
 =item *
 
@@ -343,39 +340,21 @@ A path can also be an object that stringifies to one, such as a
 L<Path::Tiny> or L<Mojo::File> object. An object that's also an open
 filehandle, such as one from L<File::Temp>, is used as a filehandle.
 
-It keeps the text that was read, including its comments, blank lines,
-order, spacing, line endings, and byte order mark. With no changes, you
-get exactly that text. Otherwise:
+It writes only the object's data, and ignores the file that you read. If
+you write over that file, its comments, blank lines, order, and spacing
+are gone. The output looks like this:
 
-=over 4
+	name=example
 
-=item *
+	[server]
+	host=example.com
+	port=8080
 
-A changed value replaces only the value on its line, so a comment after
-it stays. If the key is repeated, the last one changes.
-
-=item *
-
-A new key goes on its own line after the last key in its section, or
-after the header if there are none. If the section is repeated, that's
-the last one.
-
-=item *
-
-A new global key goes after the last global key, or at the start of the
-file if there are none.
-
-=item *
-
-A new section goes at the end, after a blank line.
-
-=item *
-
-New keys and sections are added in sorted order, as C<key = value>, with
-the file's first line ending, or a newline if it has none. Where a CR
-would join a blank line's LF, the new line ends in CRLF.
-
-=back
+Global keys come first, and then the sections, with a blank line between
+them. The sections, and the keys in each one, are sorted. There's no
+byte order mark. Every line in a file at a path ends in LF, on Windows
+too. For CRLF, use a handle with the C<:crlf> layer, which is the default
+for a handle on Windows.
 
 A file at a path is always written as UTF-8, even if the text came through
 a handle with a layer for another encoding.
@@ -386,12 +365,6 @@ got to the file. A handle with a layer that encodes gets characters, and
 the layer encodes them. Any other handle, a tied one included, gets UTF-8
 bytes. If the layer's encoding can't hold one of the characters, Perl
 warns and writes an escape, such as C<\x{263a}>, in its place.
-
-A handle in text mode that turns each newline into CRLF, such as one with a
-C<:crlf> layer, or an ordinary one on Windows, adds a CR to lines that
-already end in CRLF, and adds another each time you read and write the
-file. Open the handle with C<:raw>, as in C<< >:raw >>, or give C<write> a
-path.
 
 Before it opens a file, C<write> checks that its text reads back as the
 object's data, so a problem with the data doesn't damage the file.
@@ -634,8 +607,8 @@ C<read_file> takes the place of C<read>, and has no encoding argument.
 
 =item *
 
-C<write> keeps the file's comments, order, and spacing. You change values
-with C<set>, and it has no way to delete them.
+You change values with C<set>, not in the object's hash, and there's no
+way to delete them.
 
 =item *
 

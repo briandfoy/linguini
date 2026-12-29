@@ -53,9 +53,8 @@ core modules. This file is not distributed.
   they are, though `read_fh` dies if they're malformed. Any other handle,
   a tied one included, gives bytes, which have to be UTF-8. `read_string`
   takes characters.
-* The object is a hash with `data`, the hash of hashes, and `text`, the
-  decoded text that was read, with its byte order mark, comments, and
-  line endings.
+* The object is a hash with only `data`, the hash of hashes. It doesn't
+  keep the text that was read.
 * `write` to a path always writes UTF-8, even for text that came through
   a layer for another encoding.
 * `write` to a handle prints characters if the handle's last output layer
@@ -70,9 +69,11 @@ core modules. This file is not distributed.
   before it opens anything, so bad data can't damage a file.
 * `write` takes an object that overloads `""` as a path, unless it's an
   open handle.
-* `write` with no changes gives exactly the bytes that were read, or,
-  from `read_string`, the string as UTF-8. `read_file` uses `:raw`, and
-  so does `write` to a path.
+* `write` writes only the data: global keys, then each section after a
+  blank line, all sorted, as `key=value` lines that end in LF. `read_file`
+  uses `:raw`, and so does `write` to a path.
+* `write` can write everything that the `read_*` methods can read, and it
+  reads back the same.
 * `set` and `write` leave the caller's `$@`, `$!`, `$/`, `$,`, and `$\`
   unchanged.
 * Getting something that isn't there returns `undef`, and never dies or
@@ -115,20 +116,16 @@ core modules. This file is not distributed.
   called. With all the code in one file, loading took longer than loading
   Config::Tiny, mostly in compile time, and a program that only reads
   doesn't need that code.
-* `write` keeps comments and order. All of that is in `_merge` in the
-  writer, which is the only thing that uses `text`, so a writer of just
-  the data could replace it.
-* `_merge` has its own pattern for keys and headers, so that `_parse`
-  doesn't have to record positions and reading stays fast. It has to agree
-  with `_parse`'s patterns, so change them together. The linter depends on
-  the line endings, what starts a header, and what isn't a comment, and
-  `lintguini` on what a `[.]` header looks like, so check those too.
-* `_merge` searches a copy of the text in which each CR, and the space
-  before each comment that follows a value, is a newline. Every position in
-  the copy is the same as in the text.
-* `_merge` takes the text apart with `unpack`, because many `substr` calls
-  on long decoded text took time that grew with the square of its length.
-  `t/write.t` checks that.
+* `write` ignores the file that was read, so comments and order are lost.
+  brian: "I want to ignore the original file and just write out the new
+  one, not caring about order or comments." It used to keep them, which
+  took about half of its time.
+* `write` puts no space after the `=`. With one, a value such as the `; x`
+  in `e=; x` would become a comment. `set` checks a key and value in the
+  same form, so change the two together.
+* The linter depends on three of `_parse`'s rules: the line endings, what
+  starts a header, and what isn't a comment. `lintguini` depends on what a
+  `[.]` header looks like. Check those when you change `_parse`.
 * `_same` is two loops, since the data always has two levels. Calling
   itself for each value took almost twice as long.
 * The class methods' result is an object, so callers ask it for each part

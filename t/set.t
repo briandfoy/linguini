@@ -65,7 +65,8 @@ subtest 'the object and its sections share values' => sub {
 subtest 'values that work' => sub {
 	my $config = $class->read_string( $text );
 
-	foreach my $value ( '', 0, '#fff', 'a;b', 'a ;b', 'a=b', '"q"', "\xE9", "\x{263A}", 'a #' . 'b' ) {
+	foreach my $value ( '', 0, '#fff', 'a;b', 'a ;b', 'a=b', '"q"', "\xE9", "\x{263A}", 'a #' . 'b',
+			'; a', '# a', ';', '#' ) {
 		my $label = $value =~ s/([^ -~])/sprintf '\\x{%X}', ord $1/ger;
 		ok eval { $config->set( 'server', 'port', $value ); 1 }, "set takes [$label]"
 			or diag $@;
@@ -75,6 +76,12 @@ subtest 'values that work' => sub {
 			or diag $@;
 		is $config->get( 'server', 'other' ), $value, 'the value is set';
 		}
+	};
+
+subtest 'a key that ends with a comment marker' => sub {
+	my $config = $class->read_string( $text );
+	$config->set( 'server', 'a ;', 1 );
+	is $config->get( 'server', 'a ;' ), 1, 'the key is set';
 	};
 
 subtest 'keeps a string' => sub {
@@ -115,7 +122,7 @@ sub unreadable ( $key, $section = '.' ) {
 	}
 
 foreach my $bad ( "a\nb", "a\n", "a\rb", "a\r", "a\0b", ' a', 'a ', "\ta", "a\t",
-		'a ; b', 'a # b', 'a ;', 'a #', '; a', '# a', ';', "1\n[x]\ny=2" ) {
+		'a ; b', 'a # b', 'a ;', 'a #', '; a ; b', "1\n[x]\ny=2" ) {
 	my $label = $bad =~ s/([\n\r\0\t])/sprintf '\\x%02X', ord $1/ger;
 	refused "the value [$label]", unreadable( 'port', 'server' ), 'server', 'port', $bad;
 	}

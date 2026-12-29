@@ -375,8 +375,8 @@ subtest 'reading loads nothing else' => sub {
 		use v5.36;
 		use LinguINI;
 		my $before = join ',', sort keys %INC;
-		my $config = LinguINI->read_file( $ARGV[0] );
-		LinguINI->read_string( $config->{text} );
+		LinguINI->read_file( $ARGV[0] );
+		LinguINI->read_string( "a = 1 ; c\r\n" );
 		my $after = join ',', sort keys %INC;
 		print $before eq $after ? 'nothing' : $after;
 		PERL

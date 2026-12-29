@@ -58,7 +58,7 @@ sub _write ( $self, $target ) {
 		and ! ( ref $target and $INC{'overload.pm'} and overload::Method( $target, '""' ) );
 	my $name = $handle ? 'the filehandle' : "'$target'";
 
-	my $output = _merge( $self->{data}, $self->{text} );
+	my $output = _text( $self->{data} );
 	my $read = eval {
 		local $SIG{__DIE__};
 		LinguINI::_parse( $output, 'the output' );
@@ -71,101 +71,31 @@ sub _write ( $self, $target ) {
 	local *HANDLE;
 	*HANDLE = $target if $handle;
 	my @layers = tied *HANDLE ? () : PerlIO::get_layers( *HANDLE, output => 1 );
-	my $encoded = $output;
-	utf8::encode( $encoded ) unless @layers && $layers[-1] eq 'utf8';
+	utf8::encode( $output ) unless @layers && $layers[-1] eq 'utf8';
 
 	my $fh = $handle ? $target : undef;
 	# as a string, since open treats some references as in-memory files
 	$handle or open $fh, '>:raw', "$target" or LinguINI::_croak( "Could not open $name: $!" );
-	print {$fh} $encoded and ( $handle or close $fh )
+	print {$fh} $output and ( $handle or close $fh )
 		or LinguINI::_croak( "Could not write $name: $!" );
 
-	$self->{text} = $output;
 	return 1;
 	}
 
-# Make the text that write writes: the text that was read, with only
-# what's needed to give it the data
-sub _merge ( $data, $text ) {
-	my $bom = $text =~ s/\A\x{FEFF}// ? "\x{FEFF}" : '';
-	my( $eol ) = $text =~ /(\r\n?|\n)/;
-	$eol //= "\n";
+# Make the text of the data: global keys, then each section, all sorted.
+# With no space after the =, a value that starts with a comment marker,
+# such as the one from "e=; x", reads back the same.
+sub _text ( $data ) {
+	my $global = $data->{+LinguINI::GLOBAL} // {};
+	my $output = join '', map "$_=$global->{$_}\n", sort keys %$global;
+	# only a blank line keeps this from being the file's byte order mark
+	$output = "\n$output" if $output =~ /\A\x{FEFF}/;
 
-	# A copy to search, where each CR is a newline and a comment after a value
-	# is on its own line. Every position in it is the same as in the text.
-	my $lines = $text =~ tr/\r/\n/r;
-	$lines =~ s/[ \t](?=[;#](?:[ \t\n]|\z))/\n/g
-		if index( $lines, ';' ) >= 0 or index( $lines, '#' ) >= 0;
-
-	# %found has 0 for each key with the right value, or the start and end of
-	# the old value, and the new one. The last one of a repeated key decides.
-	# New keys go on the line after the position in %after. The pattern has to
-	# agree with the ones in _parse.
-	my( %found, %after );
-	my $section = LinguINI::GLOBAL;
-	while( $lines =~ /^[ \t]*(?:
-			([^= \t\n;#\[](?:[^=\n]*[^= \t\n])?)[ \t]*=[ \t]*([^\n]*[^ \t\n]|)
-			|
-			\[[ \t]*([^\]\n]*[^\] \t\n])
-			)/gmx ) {
-		$after{ $section = $3 } = pos $lines, next if defined $3;
-		$found{$section}{$1} = $2 eq $data->{$section}{$1} ? 0
-			: [ pos( $lines ) - length $2, pos $lines, $data->{$section}{$1} ];
-		$after{$section} = pos $lines;
+	foreach my $name ( sort grep $_ ne LinguINI::GLOBAL, keys %$data ) {
+		$output .= "\n" if $output ne '';
+		$output .= join '', "[$name]\n", map "$_=$data->{$name}{$_}\n", sort keys $data->{$name}->%*;
 		}
-
-	my @edits = grep ref, map values %$_, values %found;
-
-	my @sections;
-	foreach my $name ( sort keys %$data ) {
-		# With as many keys as the text has, none are new. If one was added and
-		# another removed, _same finds it, and write dies.
-		next if $after{$name} and keys $found{$name}->%* == keys $data->{$name}->%*;
-		my $added = join '', map "$_ = $data->{$name}{$_}$eol",
-			grep ! exists $found{$name}{$_}, sort keys $data->{$name}->%*;
-		my $at = $after{$name} // ( $name eq LinguINI::GLOBAL ? 0 : undef );
-		push( @sections, "[$name]$eol$added" ), next unless defined $at;
-		push @edits, [ $at, $at, $added, 1 ] if $added ne '';
-		}
-
-	# Each edit is [ start, end, new text, true for new keys ]. If two are at
-	# the same place, the changed value stays first. @parts is the text before
-	# edit 0, the part that edit 0 replaces, the text before edit 1, and so on,
-	# to the text after the last edit. This uses unpack, since each substr on
-	# decoded text can count characters from its start.
-	@edits = sort { $a->[0] <=> $b->[0] } @edits;
-	my( $template, $from ) = ( '', 0 );
-	$template .= 'a' . ( $_->[0] - $from ) . 'a' . ( $_->[1] - $_->[0] ), $from = $_->[1]
-		foreach @edits;
-	my @parts = unpack $template . 'a*', $text;
-
-	foreach my $i ( 0 .. $#edits ) {
-		my( $start, undef, $new, $is_added ) = $edits[$i]->@*;
-		# references into @parts, so a change to one changes the output
-		my( $before, $old, $rest ) = \@parts[ 2 * $i .. 2 * $i + 2 ];
-
-		# "a =" becomes "a = b"
-		$new = " $new" if ! $is_added and $$old eq '' and $$before =~ /[ \t]=\z/;
-		$$old = $new, next unless $is_added;
-
-		# New keys go after the rest of the line, or at the start of the text.
-		# All of that line is in $$rest, since the next edit is on a later line.
-		$$old = $1 if $start and $$rest =~ s/\A([^\r\n]*(?:\r\n?|\n)?)//;
-		$$old .= $eol if $start and $$old !~ /[\r\n]\z/;
-		# a CR here and a blank LF line after it would become one CRLF
-		$new .= "\n" if $eol eq "\r" and $$rest =~ /\A\n/;
-		$$old .= $new;
-		}
-
-	my $output = join '', $bom, @parts;
-	return $output unless @sections;
-
-	# new sections go after a blank line, unless there's nothing before them
-	$output .= $eol if $output ne $bom and $output !~ /[\r\n]\z/;
-	$output .= $eol eq "\n" && $output =~ /\r\z/ ? "\r\n" : $eol
-		if $output ne $bom and $output !~ /(?:\A\Q$bom\E|(?>\r\n?|\n))[ \t]*(?>\r\n?|\n)\z/;
-
-	return $output . join $eol, @sections;
+	return $output;
 	}
 
 # true if the two have the same sections, keys, and strings
@@ -193,7 +123,7 @@ sub _checked ( $section, $key, $value ) {
 	local $@;
 	my $read = eval {
 		local $SIG{__DIE__};  # the caller's hook is for the real error
-		LinguINI::_parse( "$key = $string\n$header", 'set' );
+		LinguINI::_parse( "$key=$string\n$header", 'set' );
 		};
 	my $got = $read->{+LinguINI::GLOBAL}{$key};
 	my $where = $section eq LinguINI::GLOBAL ? '' : " in section '$section'";
