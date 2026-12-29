@@ -134,19 +134,15 @@ all of its text then. Your own setting of C<$/> doesn't matter.
 
 Line numbers in errors count from where the reading started.
 
-If the handle has a layer that decodes, such as C<:utf8> or
-C<:encoding(cp1252)>, its characters are used as they are. Otherwise it
-gives bytes, which have to be UTF-8. Either way, you get decoded strings.
-
-LinguINI can't see the layers of a tied handle, so what it returns counts
-as bytes. If yours returns text that's already decoded, this may die
-because it isn't UTF-8. Read the text yourself and use C<read_string>.
+The handle has to give UTF-8 bytes. LinguINI decodes them, so open the
+file without a layer that decodes, such as C<:utf8> or
+C<:encoding(UTF-8)>. If you have text that's already decoded, use
+C<read_string>.
 
 It dies if C<$fh> isn't an open filehandle (a file name isn't one), if
-reading fails, if the bytes aren't UTF-8, or if a layer such as C<:utf8>
-leaves malformed text. The message has the system's reason if the system
-gave one. If a read fails partway, it dies, and never parses just the part
-it got.
+reading fails, or if what it reads isn't UTF-8 bytes. The message has the
+system's reason if the system gave one. If a read fails partway, it dies,
+and never parses just the part it got.
 
 =cut
 
@@ -155,17 +151,9 @@ sub read_fh ( $class, $fh = undef ) {
 	require Scalar::Util;
 	_croak( 'Not an open filehandle' ) unless defined Scalar::Util::openhandle( $fh );
 
-	# A layer that decodes puts utf8 last. Through a glob, since perl v5.36
-	# finds no layers for an IO reference. A tied handle counts as having none,
-	# though perl shows the ones of a handle it was tied over.
-	local *HANDLE;
-	*HANDLE = $fh;
-	my @layers = tied *HANDLE ? () : PerlIO::get_layers( *HANDLE );
-
-	# A layer doesn't always check what it decodes, as :utf8 doesn't
 	my $text = _slurp( $fh, 'the filehandle' );
-	_croak( "Could not read the filehandle: it isn't UTF-8" )
-		unless @layers && $layers[-1] eq 'utf8' ? utf8::valid( $text ) : utf8::decode( $text );
+	utf8::decode( $text )
+		or _croak( "Could not read the filehandle: it didn't give UTF-8 bytes" );
 	return bless _parse( $text, 'the filehandle' ), $class;
 	}
 
@@ -360,8 +348,7 @@ There's no byte order mark. Every line in a file at a path ends in LF, on
 Windows too. For CRLF, use a handle with the C<:crlf> layer, which is the
 default for a handle on Windows.
 
-A file at a path is always written as UTF-8, even if the text came through
-a handle with a layer for another encoding.
+A file at a path is always written as UTF-8.
 
 A handle is written at its current position and is left open. Since
 LinguINI doesn't close it, check C<close> yourself to know that the text
@@ -581,11 +568,11 @@ value to it:
 	print $config->get( 'server', 'owner' ), "\n";
 	$config->write( 'app.ini' );
 
-A handle with an encoding layer is one way to convert: C<read_fh> uses the
-characters that it gets from one, and C<write> gives characters to a handle
-that encodes. C<write> to a path gives a UTF-8 file, even for text that
-came through such a layer. If you open a file for writing yourself, that
-empties it, so read it first, and it stays empty if C<write> then dies.
+To convert a file as you read it, open it with an encoding layer, read all
+of its text yourself, and give that to C<read_string>. C<read_fh> takes
+only UTF-8 bytes. To convert as you write, give C<write> a handle with an
+encoding layer. If you open a file for writing yourself, that empties it,
+so read it first, and it stays empty if C<write> then dies.
 
 =head1 DIFFERENCES FROM CONFIG::TINY
 

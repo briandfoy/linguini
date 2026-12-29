@@ -157,36 +157,21 @@ sub open_source ( $mode, $path ) {
 	return $fh;
 	}
 
-subtest 'text from a UTF-8 handle goes to a path' => sub {
+subtest 'text from each kind of handle goes to a path' => sub {
 	my $bytes = "name=caf\xC3\xA9\n";
 	my $source = make_file( $bytes );
 
 	foreach my $row (
-		[ ':encoding(UTF-8)',    sub { open_source( '<:encoding(UTF-8)', $source ) } ],
-		[ ':encoding(utf-8)',    sub { open_source( '<:encoding(utf-8)', $source ) } ],
-		[ ':encoding(utf8)',     sub { open_source( '<:encoding(utf8)', $source ) } ],
-		[ ':encoding(UTF_8)',    sub { open_source( '<:encoding(UTF_8)', $source ) } ],
-		[ ':utf8',               sub { open_source( '<:utf8', $source ) } ],
-		[ ':encoding and crlf',  sub { open_source( '<:encoding(UTF-8):crlf', $source ) } ],
-		[ 'an IO reference',     sub { *{ open_source( '<:utf8', $source ) }{IO} } ],
-		[ 'an IO::File object',  sub { IO::File->new( $source, '<:utf8' ) } ],
-		[ 'a glob',              sub { open DECODED_GLOB, '<:utf8', $source or die; *DECODED_GLOB } ],
-		[ 'an in-memory handle', sub { open my $fh, '<:encoding(UTF-8)', \$bytes or die; $fh } ],
+		[ 'a lexical handle',    sub { open_source( '<', $source ) } ],
+		[ 'an IO reference',     sub { *{ open_source( '<', $source ) }{IO} } ],
+		[ 'an IO::File object',  sub { IO::File->new( $source, '<' ) } ],
+		[ 'a glob',              sub { open SOURCE_GLOB, '<', $source or die; *SOURCE_GLOB } ],
+		[ 'an in-memory handle', sub { open my $fh, '<', \$bytes or die; $fh } ],
 		) {
 		my( $label, $open ) = @$row;
 		is written( $class->read_fh( $open->() ) ), $bytes, $label;
 		}
-	close DECODED_GLOB;  # Windows can't remove an open file
-	};
-
-subtest 'text read through another layer goes to a path as UTF-8' => sub {
-	my $source = make_file( "name = caf\xE9 \x80\n" );
-	my $config = $class->read_fh( open_source( '<:encoding(cp1252)', $source ) );
-	$config->write( $source );
-
-	is slurp( $source ), "name=caf\xC3\xA9 \xE2\x82\xAC\n", 'the file is UTF-8';
-	is_deeply $class->read_file( $source )->as_hash, { '.' => { name => "caf\xE9 \x{20AC}" } },
-		'it reads back the same';
+	close SOURCE_GLOB;  # Windows can't remove an open file
 	};
 
 subtest 'writes to each kind of handle' => sub {
@@ -271,7 +256,7 @@ subtest 'writes to a handle' => sub {
 
 subtest 'writes decoded text to a handle' => sub {
 	my $path = make_file( "\xEF\xBB\xBF; \xE2\x98\xBA\n\xC3\xA9 = \xC3\xA9 ; c\n" );
-	open my $in, '<:raw:encoding(UTF-8)', $path or die "Could not open '$path': $!";
+	open my $in, '<:raw', $path or die "Could not open '$path': $!";
 	my $config = $class->read_fh( $in );
 	$config->set( '.', "\xE9", "\x{263A}" );
 

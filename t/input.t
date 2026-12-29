@@ -81,21 +81,17 @@ subtest 'every method returns decoded strings' => sub {
 
 subtest 'every kind of handle gives the same strings' => sub {
 	my $utf8     = make_file( 'layers.ini', "\xC3\xA9 = \xE2\x82\xAC\n" );
-	my $cp1252   = make_file( 'cp1252.ini', "\xE9 = \x80\n" );
 	my $expected = { '.' => { "\xE9" => "\x{20AC}" } };
 
-	foreach my $row (
-		[ $utf8, '<' ], [ $utf8, '<:raw' ], [ $utf8, '<:crlf' ], [ $utf8, '<:utf8' ], [ $utf8, '<:utf8:bytes' ],
-		[ $utf8, '<:encoding(UTF-8)' ], [ $utf8, '<:encoding(utf8)' ], [ $utf8, '<:encoding(UTF-8):crlf' ],
-		[ $cp1252, '<:encoding(cp1252)' ],
+	foreach my $mode (
+		'<', '<:raw', '<:crlf', '<:utf8:bytes',
 		) {
-		my( $path, $mode ) = @$row;
-		is_deeply $class->read_fh( open_file( $path, $mode ) )->as_hash, $expected, $mode;
+		is_deeply $class->read_fh( open_file( $utf8, $mode ) )->as_hash, $expected, $mode;
 		}
 
-	my $object = IO::File->new( $utf8, '<:utf8' ) or die "Could not open '$utf8': $!";
+	my $object = IO::File->new( $utf8, '<' ) or die "Could not open '$utf8': $!";
 	is_deeply $class->read_fh( $object )->as_hash, $expected, 'an IO::File object';
-	is_deeply $class->read_fh( *{ open_file( $utf8, '<:utf8' ) }{IO} )->as_hash, $expected, 'an IO reference';
+	is_deeply $class->read_fh( *{ open_file( $utf8 ) }{IO} )->as_hash, $expected, 'an IO reference';
 	};
 
 subtest 'a byte order mark is ignored' => sub {
@@ -103,8 +99,7 @@ subtest 'a byte order mark is ignored' => sub {
 
 	foreach my $row (
 		[ 'read_file', $class->read_file( $path ) ],
-		[ 'a handle with no layer', $class->read_fh( open_file( $path ) ) ],
-		[ 'a decoding handle', $class->read_fh( open_file( $path, '<:encoding(UTF-8)' ) ) ],
+		[ 'read_fh', $class->read_fh( open_file( $path ) ) ],
 		[ 'read_string', $class->read_string( "\x{FEFF}a=1\n" ) ],
 		) {
 		my( $label, $config ) = @$row;
@@ -136,7 +131,7 @@ subtest 'bytes that aren\'t UTF-8' => sub {
 		my $fh = open_file( $path );
 		$line = __LINE__ + 1;
 		ok ! eval { $class->read_fh( $fh ); 1 }, "read_fh dies for text $i";
-		like $@, qr/\ACould not read the filehandle: it isn't UTF-8 at \Q$0\E line $line\b/,
+		like $@, qr/\ACould not read the filehandle: it didn't give UTF-8 bytes at \Q$0\E line $line\b/,
 			'the message names the handle and the caller';
 		}
 	};
@@ -323,31 +318,28 @@ subtest 'the old name is gone' => sub {
 	ok ! $class->can( 'read_handle' ), 'there is no read_handle';
 	};
 
-# a bad byte, which takes the newline after it, and a character cut off at
-# the end of the file
-subtest 'a layer that leaves malformed text' => sub {
-	local $SIG{__WARN__} = sub {};  # perl warns about the bytes too
+# it has to give bytes, and decoding twice never works for these
+subtest 'a handle that decodes' => sub {
+	local $SIG{__WARN__} = sub {};  # perl warns about the bad bytes too
 
-	foreach my $row ( [ 'a bad byte', "a = caf\xE9\nb = 2\nc = 3\n" ], [ 'a cut off character', "a = xy\xE2\x82" ] ) {
-		my( $label, $bytes ) = @$row;
-		my $fh = open_file( make_file( 'malformed.ini', $bytes ), '<:utf8' );
+	foreach my $row (
+		[ 'an accent',            "a = caf\xC3\xA9\n",           ':utf8' ],
+		[ 'an accent',            "a = caf\xC3\xA9\n",           ':encoding(UTF-8)' ],
+		[ 'a wide character',     "a = \xE2\x98\xBA\n",          ':encoding(UTF-8)' ],
+		[ 'Latin-1',              "a = caf\xE9\n",               ':encoding(cp1252)' ],
+		[ 'a bad byte',           "a = caf\xE9\nb = 2\nc = 3\n", ':utf8' ],
+		[ 'a cut off character',  "a = xy\xE2\x82",              ':utf8' ],
+		) {
+		my( $label, $bytes, $layer ) = @$row;
+		my $fh = open_file( make_file( 'decodes.ini', $bytes ), "<$layer" );
 		my $line = __LINE__ + 1;
-		ok ! eval { $class->read_fh( $fh ); 1 }, "read_fh dies for $label";
-		like $@, qr/\ACould not read the filehandle: it isn't UTF-8 at \Q$0\E line $line\b/, 'the message says so';
+		ok ! eval { $class->read_fh( $fh ); 1 }, "read_fh dies for $label through $layer";
+		like $@, qr/\ACould not read the filehandle: it didn't give UTF-8 bytes at \Q$0\E line $line\b/,
+			'the message says so';
 		}
-	};
 
-subtest 'good text from every kind of layer' => sub {
-	my $text     = "a = \xE9 \x{20AC}\n" x 1000;
-	my $expected = { '.' => { a => "\xE9 \x{20AC}" } };
-
-	foreach my $layer ( 'utf8', 'encoding(UTF-8)', 'encoding(utf8)', 'encoding(UTF-16)', 'encoding(UTF-32LE)',
-			'encoding(cp1252)', 'encoding(iso-8859-15)', 'encoding(UTF-8):crlf' ) {
-		open my $out, ">:raw:$layer", "$dir/layer.ini" or die "Could not open: $!";
-		print {$out} $text;
-		close $out or die "Could not close: $!";
-		is_deeply $class->read_fh( open_file( "$dir/layer.ini", "<:raw:$layer" ) )->as_hash, $expected, $layer;
-		}
+	my $fh = open_file( make_file( 'decodes.ini', "a = 1\n" ), '<:encoding(UTF-8)' );
+	is_deeply $class->read_fh( $fh )->as_hash, { '.' => { a => 1 } }, 'ASCII is the same either way';
 	};
 
 subtest 'a tied handle gives bytes' => sub {
@@ -364,7 +356,7 @@ subtest 'a tied handle gives bytes' => sub {
 	tie *TIED, 'TiedHandle', "a=\x{263A}\n";
 	my $line = __LINE__ + 1;
 	ok ! eval { $class->read_fh( \*TIED ); 1 }, 'text that\'s already decoded dies';
-	like $@, qr/\ACould not read the filehandle: it isn't UTF-8 at \Q$0\E line $line\b/, 'the message says so';
+	like $@, qr/\ACould not read the filehandle: it didn't give UTF-8 bytes at \Q$0\E line $line\b/, 'the message says so';
 	untie *TIED;
 	};
 

@@ -63,7 +63,8 @@ sub _write ( $self, $target ) {
 	my $output = _text( $self->{data}, $self->{order} );
 
 	# A handle that encodes gets characters, and everything else gets UTF-8. A
-	# tied handle doesn't encode. See read_fh about the glob.
+	# tied handle doesn't encode. Look through a glob, since perl v5.36 finds
+	# no layers for an IO reference.
 	local *HANDLE;
 	*HANDLE = $target if $handle;
 	my @layers = tied *HANDLE ? () : PerlIO::get_layers( *HANDLE, output => 1 );

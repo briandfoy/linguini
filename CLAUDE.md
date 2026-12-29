@@ -49,16 +49,14 @@ core modules. This file is not distributed.
 * Every section name, key, and value that the module returns is a decoded
   string. `read_file` dies if the file isn't UTF-8, and `set` takes
   decoded strings.
-* A handle whose last layer is `utf8` gives characters, which are used as
-  they are, though `read_fh` dies if they're malformed. Any other handle,
-  a tied one included, gives bytes, which have to be UTF-8. `read_string`
-  takes characters.
+* The handle for `read_fh` has to give UTF-8 bytes, and it dies if it
+  doesn't. It doesn't look at the handle's layers. brian: "it's either
+  UTF-8 or it's their fault". `read_string` takes characters.
 * The object is a hash with `data`, the hash of hashes, and `order`, the
   section names in the order they first came in the text. Each name is in
   `order` once, `GLOBAL` never is, and `set` adds a new section to the end.
   It doesn't keep the text that was read.
-* `write` to a path always writes UTF-8, even for text that came through
-  a layer for another encoding.
+* `write` to a path always writes UTF-8.
 * `write` to a handle prints characters if the handle's last output layer
   is `utf8`, and UTF-8 bytes otherwise.
 * `utf8::is_utf8` can't decide any of this, since it shows how perl
@@ -153,14 +151,14 @@ core modules. This file is not distributed.
   which would be another scope.
 * brian's rule: "we document that we only read and write UTF-8. If they
   want something else, they have to convert". So there are no options, not
-  even for the encoding, and nothing remembers a handle's encoding. A
-  handle with an encoding layer is one way to convert.
+  even for the encoding. For `write`, a handle with an encoding layer is
+  one way to convert.
 * Decoding and encoding use `utf8::decode` and `utf8::encode`, which are
   built in. `Encode` would be another module to load. `utf8::decode` also
   takes surrogates and code points above U+10FFFF.
 * `read_string` goes straight to `_parse`, not through a handle, since
   perl can't open a string with characters over 0xFF.
-* A tied handle is found with `tied`, since perl shows the layers of a
+* `write` finds a tied handle with `tied`, since perl shows the layers of a
   handle that was opened before it was tied.
 * A byte order mark is only `\x{FEFF}`, since the text is decoded. The
   three bytes of a UTF-8 one are ordinary characters to `read_string`.
