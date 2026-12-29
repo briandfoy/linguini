@@ -1,5 +1,6 @@
 my @classes = qw(
 	LinguINI
+	LinguINI::Lint
 	);
 
 use Test::More;
