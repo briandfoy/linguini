@@ -81,13 +81,16 @@ sub _write ( $self, $target ) {
 # such as the one from "e=; x", reads back the same.
 sub _text ( $data ) {
 	my $global = $data->{+LinguINI::GLOBAL} // {};
-	my $output = join '', map "$_=$global->{$_}\n", sort keys %$global;
+	my $output = '';
+	$output .= "$_=$global->{$_}\n" foreach sort keys %$global;
 	# only a blank line keeps this from being the file's byte order mark
 	$output = "\n$output" if $output =~ /\A\x{FEFF}/;
 
 	foreach my $name ( sort grep $_ ne LinguINI::GLOBAL, keys %$data ) {
 		$output .= "\n" if $output ne '';
-		$output .= join '', "[$name]\n", map "$_=$data->{$name}{$_}\n", sort keys $data->{$name}->%*;
+		$output .= "[$name]\n";
+		my $keys = $data->{$name};
+		$output .= "$_=$keys->{$_}\n" foreach sort keys %$keys;
 		}
 	return $output;
 	}
