@@ -223,7 +223,7 @@ sub _parse ( $text, $source ) {
 
 sub _croak ( $message ) {
 	local $!;  # loading Carp changes it
-	require Carp;
+	state $rc = require Carp;
 	Carp::croak( $message );
 	}
 
