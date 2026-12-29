@@ -335,10 +335,10 @@ subtest 'good text from every kind of layer' => sub {
 
 	foreach my $layer ( 'utf8', 'encoding(UTF-8)', 'encoding(utf8)', 'encoding(UTF-16)', 'encoding(UTF-32LE)',
 			'encoding(cp1252)', 'encoding(iso-8859-15)', 'encoding(UTF-8):crlf' ) {
-		open my $out, ">:$layer", "$dir/layer.ini" or die "Could not open: $!";
+		open my $out, ">:raw:$layer", "$dir/layer.ini" or die "Could not open: $!";
 		print {$out} $text;
 		close $out or die "Could not close: $!";
-		is_deeply $class->read_fh( open_file( "$dir/layer.ini", "<:$layer" ) )->as_hash, $expected, $layer;
+		is_deeply $class->read_fh( open_file( "$dir/layer.ini", "<:raw:$layer" ) )->as_hash, $expected, $layer;
 		}
 	};
 

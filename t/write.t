@@ -68,7 +68,7 @@ subtest 'no changes to UTF-8 gives the same bytes' => sub {
 		is $config->{text}, $text, 'the object\'s text is still decoded';
 		is written( $config ), $content, 'and a second time';
 
-		foreach my $mode ( '<', '<:utf8', '<:encoding(UTF-8)' ) {
+		foreach my $mode ( '<:raw', '<:raw:utf8', '<:raw:encoding(UTF-8)' ) {
 			open my $fh, $mode, $path or die "Could not open '$path': $!";
 			is written( $class->read_fh( $fh ) ), $content, "$mode $label";
 			}
@@ -214,6 +214,7 @@ subtest 'writes to a path object' => sub {
 		}
 
 	my $temp = File::Temp->new( DIR => $dir );
+	binmode $temp;
 	$config->write( $temp );
 	close $temp or die "Could not close: $!";
 	is slurp( "$temp" ), "a=1\n", 'a File::Temp object is a handle';
@@ -243,6 +244,7 @@ subtest 'text from a UTF-8 handle goes to a path' => sub {
 		my( $label, $open ) = @$row;
 		is written( $class->read_fh( $open->() ) ), $bytes, $label;
 		}
+	close DECODED_GLOB;  # Windows can't remove an open file
 	};
 
 subtest 'text read through another layer goes to a path as UTF-8' => sub {
@@ -259,14 +261,21 @@ subtest 'writes to each kind of handle' => sub {
 	my $config = $class->read_string( "a = \xE9\x{20AC}\n" );
 	my $utf8   = "a = \xC3\xA9\xE2\x82\xAC\n";
 
+	# what a handle with no layer of its own does with a newline
+	my $plain = make_file( '' );
+	my $newline = open_source( '>', $plain );
+	print {$newline} "\n";
+	close $newline or die "Could not close '$plain': $!";
+	$newline = slurp( $plain );
+
 	foreach my $row (
-		[ '>',                   $utf8 ],
-		[ '>:raw',               $utf8 ],
-		[ '>:crlf',              $utf8 =~ s/\n/\r\n/r ],
-		[ '>:utf8',              $utf8 ],
-		[ '>:utf8:bytes',        $utf8 ],
-		[ '>:encoding(UTF-8)',   $utf8 ],
-		[ '>:encoding(cp1252)',  "a = \xE9\x80\n" ],
+		[ '>',                       $utf8 =~ s/\n/$newline/r ],
+		[ '>:raw',                   $utf8 ],
+		[ '>:crlf',                  $utf8 =~ s/\n/\r\n/r ],
+		[ '>:raw:utf8',              $utf8 ],
+		[ '>:raw:utf8:bytes',        $utf8 ],
+		[ '>:raw:encoding(UTF-8)',   $utf8 ],
+		[ '>:raw:encoding(cp1252)',  "a = \xE9\x80\n" ],
 		) {
 		my( $mode, $expected ) = @$row;
 		my $path = make_file( '' );
@@ -325,7 +334,7 @@ subtest 'writes to a handle' => sub {
 	ok close $fh, 'the handle stays open';
 	is slurp( $path ), "; before\na=1\n; after\n", 'it writes at the current position';
 
-	my $object = IO::File->new( "$dir/object.out", 'w' ) or die "Could not open: $!";
+	my $object = IO::File->new( "$dir/object.out", '>:raw' ) or die "Could not open: $!";
 	$config->write( $object );
 	$object->close;
 	is slurp( "$dir/object.out" ), "a=1\n", 'an IO::File object';
@@ -339,11 +348,11 @@ subtest 'writes to a handle' => sub {
 
 subtest 'writes decoded text to a handle' => sub {
 	my $path = make_file( "\xEF\xBB\xBF; \xE2\x98\xBA\n\xC3\xA9 = \xC3\xA9 ; c\n" );
-	open my $in, '<:encoding(UTF-8)', $path or die "Could not open '$path': $!";
+	open my $in, '<:raw:encoding(UTF-8)', $path or die "Could not open '$path': $!";
 	my $config = $class->read_fh( $in );
 	$config->set( '.', "\xE9", "\x{263A}" );
 
-	open my $out, '>:encoding(UTF-8)', "$dir/decoded.out" or die "Could not open: $!";
+	open my $out, '>:raw:encoding(UTF-8)', "$dir/decoded.out" or die "Could not open: $!";
 	$config->write( $out );
 	ok close $out, 'the handle stays open';
 	is slurp( "$dir/decoded.out" ), "\xEF\xBB\xBF; \xE2\x98\xBA\n\xC3\xA9 = \xE2\x98\xBA ; c\n",

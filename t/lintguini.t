@@ -20,10 +20,11 @@ sub make_file ( $name, $content ) {
 	return $path;
 	}
 
+# the program's output, with the line endings of Windows as newlines
 sub read_bytes ( $path ) {
 	open my $fh, '<:raw', $path or die "Could not open '$path': $!";
 	local $/;
-	return scalar readline $fh;
+	return scalar( readline $fh ) =~ s/\r\n/\n/gr;
 	}
 
 # the exit status, and the bytes of each output
