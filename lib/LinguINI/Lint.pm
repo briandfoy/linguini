@@ -6,9 +6,6 @@ use LinguINI ();
 
 our $VERSION = '0.001_01';
 
-# so errors from LinguINI's subs point at the caller's line
-our @CARP_NOT = 'LinguINI';
-
 # a space other than a space or tab, or a character with no width, at an end
 my $odd_space = qr/\A[\s\x{200B}\x{FEFF}]|[\s\x{200B}\x{FEFF}]\z/;
 

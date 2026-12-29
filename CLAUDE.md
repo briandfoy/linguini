@@ -21,8 +21,8 @@ core modules. This file is not distributed.
 ## Perl and prerequisites
 
 * The minimum perl is v5.36 (`MIN_PERL_VERSION` in `Makefile.PL`).
-* The only runtime prerequisites are Carp and Scalar::Util, which come with
-  Perl. The module loads each one only when it needs it. `lintguini` also
+* The only runtime prerequisite is Scalar::Util, which comes with Perl. The
+  module loads it only when it needs it. `lintguini` also
   uses Getopt::Long, and JSON::PP for `--json`, which come with Perl too.
 * Don't add anything that isn't in core, and nothing that involves Moose
   or Moo.
@@ -61,7 +61,9 @@ core modules. This file is not distributed.
   is `utf8`, and UTF-8 bytes otherwise.
 * `utf8::is_utf8` can't decide any of this, since it shows how perl
   stores a string.
-* `_croak` localizes `$!`, because loading Carp changes it.
+* `_croak` makes its own message with `caller` and doesn't use Carp. It
+  skips every `LinguINI` package and any subclass, so the message points at
+  the same line that Carp would give.
 * Each `require` in a sub is `state $rc = require ...`, so it runs only
   once. brian: "use the state trick with all `require` statements".
 * `set` checks a key and value by parsing the lines that would hold
@@ -134,9 +136,7 @@ core modules. This file is not distributed.
   in `e=; x` would become a comment. `set` checks a key and value in the
   same form, so change the two together.
 * The linter doesn't have to be fast. brian: "the Linter can be as slow as
-  it likes". Keep its code simple. It takes about half a second for 20,000
-  lines that are all errors, and 30 seconds for 200,000, since `croak`
-  copies the whole text for each one.
+  it likes". Keep its code simple.
 * The linter depends on three of `_parse`'s rules: the line endings, what
   starts a header, and what isn't a comment. `lintguini` depends on what a
   `[.]` header looks like. Check those when you change `_parse`.

@@ -216,10 +216,14 @@ sub _parse ( $text, $source ) {
 	return { data => \%config, order => \@order };
 	}
 
+# die at the line that called LinguINI or a subclass, as Carp does
 sub _croak ( $message ) {
-	local $!;  # loading Carp changes it
-	state $rc = require Carp;
-	Carp::croak( $message );
+	my( $i, @from ) = 0;
+	while( my @caller = caller $i++ ) {
+		@from = @caller;
+		last unless $from[0] =~ /\ALinguINI(?:::|\z)/ or $from[0]->isa( 'LinguINI' );
+		}
+	die "$message at $from[1] line $from[2].\n";
 	}
 
 =back

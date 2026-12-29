@@ -6,9 +6,6 @@ use v5.36;
 
 our $VERSION = '0.001_01';
 
-# errors point at the line that called LinguINI
-our @CARP_NOT = ( 'LinguINI' );
-
 =encoding utf8
 
 =head1 NAME

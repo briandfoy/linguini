@@ -56,8 +56,27 @@ subtest 'a UTF-16 mark with no NUL' => sub {
 		'the bytes are a key';
 	};
 
+package Subclass {
+	our @ISA = 'LinguINI';
+	sub load ( $class, $text ) { return $class->read_string( $text ) }
+	}
+
+package LinguINI::Inside {
+	sub load ( $text ) { return LinguINI->read_string( $text ) }
+	}
+
+subtest 'errors point at the first line outside LinguINI' => sub {
+	my $line = __LINE__ + 1;
+	ok ! eval { Subclass->load( 'abc' ); 1 }, 'a method in a subclass dies';
+	is $@, "Syntax error at line 1 of the string: 'abc' at $0 line $line.\n", 'its caller\'s line';
+
+	$line = __LINE__ + 1;
+	ok ! eval { LinguINI::Inside::load( 'abc' ); 1 }, 'a sub in a LinguINI package dies';
+	is $@, "Syntax error at line 1 of the string: 'abc' at $0 line $line.\n", 'its caller\'s line';
+	};
+
 # Test::More loads Carp, so these need their own processes
-subtest 'dying leaves $! alone before Carp is loaded' => sub {
+subtest 'dying leaves $! alone and doesn\'t load Carp' => sub {
 	my $lib = $INC{'LinguINI.pm'} =~ s/LinguINI\.pm\z//r;
 
 	my @rows = (
@@ -78,11 +97,10 @@ subtest 'dying leaves $! alone before Carp is loaded' => sub {
 			use v5.36;
 			use LinguINI;
 			my \$config = LinguINI->read_string( "[s]\\na=1\\n" );
-			my \$before = exists \$INC{'Carp.pm'} ? 'loaded' : 'not loaded';
 			\$! = 1;
 			my \$lived = eval { $call; 1 };
 			my \$after = \$! + 0;
-			print join '|', \$before, \$after, \$@;
+			print join '|', exists \$INC{'Carp.pm'} ? 'loaded' : 'not loaded', \$after, \$@;
 			PERL
 		close $fh or die "Could not close '$script': $!";
 

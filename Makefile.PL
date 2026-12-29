@@ -72,7 +72,6 @@ my %WriteMakefile = (
 		},
 
 	'PREREQ_PM' => {
-		'Carp'         => '0',
 		'Getopt::Long' => '0',
 		'JSON::PP'     => '0',
 		'Scalar::Util' => '0',
