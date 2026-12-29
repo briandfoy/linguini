@@ -91,8 +91,9 @@ core modules. This file is not distributed.
 * The module doesn't change the caller's `$!`, `$@` (unless it dies),
   `$/`, or strings.
 * The linter has at least one error exactly when `read_file` refuses the
-  file's contents. It gives `_parse` one line at a time, so it repeats none
-  of the rules, and `t/lint.t` checks that they agree.
+  file's contents. It gives `_parse` one line at a time, so it repeats only
+  three of the parser's rules: the line endings, what starts a header, and
+  what isn't a comment. `t/lint.t` checks that they agree about errors.
 
 ## Settled decisions
 
@@ -119,7 +120,9 @@ core modules. This file is not distributed.
   the data could replace it.
 * `_merge` has its own pattern for keys and headers, so that `_parse`
   doesn't have to record positions and reading stays fast. It has to agree
-  with `_parse`'s patterns, so change them together.
+  with `_parse`'s patterns, so change them together. The linter depends on
+  the line endings, what starts a header, and what isn't a comment, and
+  `lintguini` on what a `[.]` header looks like, so check those too.
 * `_merge` searches a copy of the text in which each CR, and the space
   before each comment that follows a value, is a newline. Every position in
   the copy is the same as in the text.
