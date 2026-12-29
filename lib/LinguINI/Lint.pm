@@ -69,11 +69,16 @@ undefined.
 sub check_file ( $class, $path = undef ) {
 	LinguINI::_croak( 'No file name' ) unless defined $path and length $path;
 
-	local( $!, $@ );
+	local( $!, $@, $/ );
 	open my $fh, '<:raw', $path or LinguINI::_croak( "Could not open '$path': $!" );
-	my $text = LinguINI::_slurp( $fh, "'$path'" );
+	# the same as in read_fh
+	$! = 0;
+	my $text = readline $fh;
+	my $error = $!;
+	LinguINI::_croak( "Could not read '$path': $error" )
+		if $error and ( ! defined $text or $fh->error > 0 );
 
-	my $problems = _check( $text, 1 );
+	my $problems = _check( $text // '', 1 );
 	$_->{file} = "$path" foreach @$problems;
 	return $problems;
 	}

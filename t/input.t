@@ -299,6 +299,31 @@ subtest 'a read that fails part way' => sub {
 		}
 	};
 
+subtest 'the reason for a failed read when IO::File isn\'t loaded' => sub {
+	plan skip_all => 'needs a non-blocking pipe' if $^O eq 'MSWin32';
+
+	# calling a method on the handle loads IO::File, which changes $!
+	my $lib    = $INC{'LinguINI.pm'} =~ s/LinguINI\.pm\z//r;
+	my $script = make_file( 'reason.pl', <<~'PERL' );
+		use v5.36;
+		use Fcntl qw(F_SETFL O_NONBLOCK);
+		use LinguINI;
+		pipe my $reader, my $writer or die "Could not make a pipe: $!";
+		fcntl $reader, F_SETFL, O_NONBLOCK or die "Could not change the pipe: $!";
+		syswrite $writer, "a=1\nb=";
+		print $INC{'IO/File.pm'} ? 'loaded' : 'not loaded', "\n";
+		eval { LinguINI->read_fh( $reader ) };
+		print $@;
+		PERL
+
+	open my $out, '-|', $^X, "-I$lib", $script or die "Could not run perl: $!";
+	my( $loaded, $message ) = readline $out;
+	is $loaded, "not loaded\n", 'IO::File isn\'t loaded before the read';
+	my $reason = do { local $! = EAGAIN; "$!" };
+	like $message, qr/\ACould not read the filehandle: \Q$reason\E at /, 'the message says why';
+	ok close $out, 'the process worked';
+	};
+
 subtest 'reads a whole pipe' => sub {
 	my( $reader, $writer ) = make_pipe( "a=1\nb=2\n" );
 	close $writer;

@@ -146,13 +146,18 @@ and never parses just the part it got.
 # Only read_file gives a path, which is for the messages. It has just opened
 # the handle, so there's no need to load Scalar::Util to check it.
 sub read_fh ( $class, $fh = undef, $path = undef ) {
-	local( $!, $@ );
+	local( $!, $@, $/ );
 	require Scalar::Util unless defined $path;
 	_croak( 'Not an open filehandle' )
 		unless defined $path or defined Scalar::Util::openhandle( $fh );
 
 	my $name = defined $path ? "'$path'" : 'the filehandle';
-	my $text = _slurp( $fh, $name );
+	$! = 0;
+	my $text = readline $fh;
+	my $error = $!;  # calling a method on the handle can change it
+	# a good read can set $! too
+	_croak( "Could not read $name: $error" ) if $error and ( ! defined $text or $fh->error > 0 );
+	$text //= '';
 	utf8::decode( $text ) or _croak( "Could not read $name: it isn't UTF-8 bytes" );
 	return bless _parse( $text, $path // $name ), $class;
 	}
@@ -173,16 +178,6 @@ It dies if C<$text> is undefined.
 sub read_string ( $class, $text = undef ) {
 	_croak( 'No text to parse' ) unless defined $text;
 	return bless _parse( $text, 'the string' ), $class;
-	}
-
-# the rest of the handle, or die if reading fails
-sub _slurp ( $fh, $name ) {
-	local $/;
-	$! = 0;
-	my $text = readline $fh;
-	my $error = $!;
-	_croak( "Could not read $name: $error" ) if $error and ( ! defined $text or $fh->error > 0 );
-	return $text // '';
 	}
 
 # the object's hash: the data, and the section names in the text's order
