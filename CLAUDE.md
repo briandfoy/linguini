@@ -71,8 +71,10 @@ core modules. This file is not distributed.
 * `write` takes an object that overloads `""` as a path, unless it's an
   open handle.
 * `write` writes only the data: global keys, then each section after a
-  blank line, as `key=value` lines that end in LF. `read_file` uses
-  `:raw`, and so does `write` to a path.
+  blank line, as `key=value` lines that end in LF. To a path, it
+  uses `:raw`, so they end in LF on Windows too. `read_file` doesn't use
+  `:raw`, since the parser takes any line ending. The linter does, since it
+  reports mixed ones.
 * `write` keeps the sections in order. brian: "it's very important that
   sections retain their order". The keys are in any order, so tests can't
   depend on it. brian: "don't sort the keys."

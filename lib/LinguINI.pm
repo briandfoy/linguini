@@ -117,7 +117,7 @@ sub read_file ( $class, $path = undef ) {
 	_croak( 'No file name' ) unless defined $path and length $path;
 
 	local $!;
-	open my $fh, '<:raw', $path or _croak( "Could not open '$path': $!" );
+	open my $fh, '<', $path or _croak( "Could not open '$path': $!" );
 	return $class->read_fh( $fh, $path );
 	}
 
