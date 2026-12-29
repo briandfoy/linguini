@@ -62,7 +62,13 @@ my %WriteMakefile = (
 		},
 
 	'TEST_REQUIRES' => {
-		'Test::More' => '1',
+		'Data::Dumper'          => '0',
+		'Errno'                 => '0',
+		'File::Spec::Functions' => '0',
+		'File::Temp'            => '0',
+		'IO::File'              => '0',
+		'Test::More'            => '1',
+		'Time::HiRes'           => '0',
 		},
 
 	'PREREQ_PM' => {
