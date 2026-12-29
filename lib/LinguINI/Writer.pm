@@ -76,13 +76,14 @@ sub _write ( $self, $target ) {
 	return 1;
 	}
 
-# Make the text of the data: global keys, then each section, all sorted.
+# Make the text of the data: global keys, then each section in sorted
+# order. The keys aren't sorted, since that takes longer.
 # With no space after the =, a value that starts with a comment marker,
 # such as the one from "e=; x", reads back the same.
 sub _text ( $data ) {
 	my $global = $data->{+LinguINI::GLOBAL} // {};
 	my $output = '';
-	$output .= "$_=$global->{$_}\n" foreach sort keys %$global;
+	$output .= "$_=$global->{$_}\n" foreach keys %$global;
 	# only a blank line keeps this from being the file's byte order mark
 	$output = "\n$output" if $output =~ /\A\x{FEFF}/;
 
@@ -90,7 +91,7 @@ sub _text ( $data ) {
 		$output .= "\n" if $output ne '';
 		$output .= "[$name]\n";
 		my $keys = $data->{$name};
-		$output .= "$_=$keys->{$_}\n" foreach sort keys %$keys;
+		$output .= "$_=$keys->{$_}\n" foreach keys %$keys;
 		}
 	return $output;
 	}

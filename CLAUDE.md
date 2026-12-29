@@ -71,8 +71,10 @@ core modules. This file is not distributed.
 * `write` takes an object that overloads `""` as a path, unless it's an
   open handle.
 * `write` writes only the data: global keys, then each section after a
-  blank line, all sorted, as `key=value` lines that end in LF. `read_file`
-  uses `:raw`, and so does `write` to a path.
+  blank line, as `key=value` lines that end in LF. The sections are sorted
+  and the keys aren't. brian: "don't sort the keys." So tests can't depend
+  on the order of the keys. `read_file` uses `:raw`, and so does `write` to
+  a path.
 * `write` can write everything that the `read_*` methods can read, and it
   reads back the same.
 * `set` and `write` leave the caller's `$@`, `$!`, `$/`, `$,`, and `$\`

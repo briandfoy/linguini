@@ -350,8 +350,9 @@ are gone. The output looks like this:
 	host=example.com
 	port=8080
 
-Global keys come first, and then the sections, with a blank line between
-them. The sections, and the keys in each one, are sorted. There's no
+Global keys come first, and then the sections in sorted order, with a
+blank line between them. The keys in each section are in no particular
+order, and it can be different each time your program runs. There's no
 byte order mark. Every line in a file at a path ends in LF, on Windows
 too. For CRLF, use a handle with the C<:crlf> layer, which is the default
 for a handle on Windows.
