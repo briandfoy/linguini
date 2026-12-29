@@ -3,6 +3,7 @@ pod.t
 pod_coverage.t
 syntax.t
 errors.t
+quotes.t
 long_lines.t
 input.t
 object.t

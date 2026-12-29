@@ -43,15 +43,9 @@ subtest 'no text' => sub {
 	like $@, qr/\ANo text to parse at \Q$0\E line \d+/, 'the message says there is no text';
 	};
 
-subtest 'undecoded UTF-16' => sub {
-	foreach my $text ( "\xFF\xFEa\0=\0001\0", "\xFE\xFF\0a\0=\0001", "a\0=\0001\0", "\0a\0=\0001", "a=b\0c" ) {
-		ok ! eval { $class->read_string( $text ); 1 }, 'read_string dies';
-		like $@, qr/\ACould not parse the string: it has a NUL character, so it may be undecoded UTF-16 at \Q$0\E line \d+/,
-			'the message says there is a NUL character';
-		}
-	};
-
-subtest 'a UTF-16 mark with no NUL' => sub {
+subtest 'undecoded UTF-16 isn\'t special' => sub {
+	is_deeply $class->read_string( "a\0=\0001\0" )->as_hash, { '.' => { "a\0" => "\0001\0" } },
+		'NULs are characters';
 	is_deeply $class->read_string( "\xFF\xFE=1\n" )->as_hash, { '.' => { "\xFF\xFE" => 1 } },
 		'the bytes are a key';
 	};
@@ -80,9 +74,7 @@ subtest 'dying leaves $! alone and doesn\'t load Carp' => sub {
 	my $lib = $INC{'LinguINI.pm'} =~ s/LinguINI\.pm\z//r;
 
 	my @rows = (
-		[ 'set',                   q($config->set( 's', 'a', "x\n" )),                 'Could not set' ],
-		[ 'a section\'s set',      q($config->section( 's' )->set( 'a', "x\n" )),      'Could not set' ],
-		[ 'an undefined value',    q($config->set( 's', 'a', undef )),                 'No value for' ],
+		[ 'write with a bad value', q{$config->set( 's', 'a', "x\n" ); $config->write( 'x.ini' )}, 'Could not write' ],
 		[ 'write with no name',    q($config->write( '' )),                            'No file name' ],
 		[ 'write with a reference', q($config->write( [] )),                           'Not an open filehandle' ],
 		[ 'read_file',             q(LinguINI->read_file( '' )),                       'No file name' ],

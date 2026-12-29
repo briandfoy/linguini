@@ -95,9 +95,6 @@ an encoding layer on the handle. A file name in a message stays as you
 gave it, so a name with non-ASCII bytes can look garbled when you print it
 through that layer.
 
-They also die for text with a NUL character anywhere in it, since that
-is probably UTF-16 that nobody has decoded. See L</ENCODINGS>.
-
 =over 4
 
 =item read_file( $path )
@@ -159,7 +156,7 @@ sub read_fh ( $class, $fh = undef, $path = undef ) {
 	_croak( "Could not read $name: $error" ) if $error and ( ! defined $text or $fh->error > 0 );
 	$text //= '';
 	utf8::decode( $text ) or _croak( "Could not read $name: it isn't UTF-8 bytes" );
-	return bless _parse( $text, $path // $name ), $class;
+	return $class->_parse( $text, $path // $name );
 	}
 
 =item read_string( $text )
@@ -177,27 +174,34 @@ It dies if C<$text> is undefined.
 
 sub read_string ( $class, $text = undef ) {
 	_croak( 'No text to parse' ) unless defined $text;
-	return bless _parse( $text, 'the string' ), $class;
+	return $class->_parse( $text, 'the string' );
 	}
 
 # the object's hash: the data, and the section names in the text's order
-sub _parse ( $text, $source ) {
-	_croak( "Could not parse $source: it has a NUL character, so it may be undecoded UTF-16" )
-		if index( $text, "\0" ) >= 0;
-
+sub _parse ( $class, $text, $source ) {
 	$text =~ s/\A\x{FEFF}//;
 	$text =~ s/\r\n?/\n/g if index( $text, "\r" ) >= 0;
-	$text =~ s/[ \t][;#](?:[ \t][^\n]*)?(?=\n|\z)//g
+
+	# Remove the comments after values. First, in a value in quotes, put a \r
+	# before what looks like a comment marker, to hide it. There's no other \r.
+	my $quotes = index( $text, '"' ) >= 0;
+	$text =~ s{^(?![ \t]*\[)[^=\n]*+=[ \t]*+"\K([^"\n]*(?:(?<=\\)"[^"\n]*)*)(?="[ \t]*(?:\n|\z)|"[ \t]+[;#](?:[ \t\n]|\z))}
+		{ $1 =~ s<(?=[;#])><\r>gr }gme if $quotes and $text =~ m{[;#](?<=[ \t].)[^"\n]*+(?:"|(*SKIP)(*FAIL))};
+	$text =~ s{[ \t][;#](?:[ \t][^\n]*)?(?=\n|\z)}{}g
 		if index( $text, ';' ) >= 0 or index( $text, '#' ) >= 0;
 
 	my( %config, @order, $section );
 
 	# each match starts where the last one ended, and takes a whole line
 	while( 1 ) {
-		# A key and its value. [=\0] is only ever a =, since there's no NUL. With
-		# a plain =, perl looks for one in all the text ahead before each try.
+		# A key with a value in quotes. In these two patterns, [=\r] is only ever
+		# a =, and ["\r] a ". With a plain = or ", perl looks for one in all
+		# the text ahead before each try. The do keeps $1 from the first match.
+		( $section //= $config{+GLOBAL} //= {} )->{$1} = do { $2 =~ s{\\(?=")|\r}{}gr }, next
+			if $quotes and $text =~ /\G[ \t]*([^= \t\n;#\[](?:[^=\n]*[^= \t\n])?)[ \t]*[=\r][ \t]*["\r]([^"\n]*(?:(?<=\\)"[^"\n]*)*)["\r][ \t]*(?:\n|\z)/gc;
+		# any other key and its value
 		( $section //= $config{+GLOBAL} //= {} )->{$1} = $2, next
-			if $text =~ /\G[ \t]*([^= \t\n;#\[](?:[^=\n]*[^= \t\n])?)[ \t]*[=\0][ \t]*([^\n]*[^ \t\n]|)[ \t]*(?:\n|\z)/gc;
+			if $text =~ /\G[ \t]*([^= \t\n;#\[](?:[^=\n]*[^= \t\n])?)[ \t]*[=\r][ \t]*([^\n]*[^ \t\n]|)[ \t]*(?:\n|\z)/gc;
 		# Blank lines and comments. With + for the count, perl v5.36 warns about
 		# more than 65,534 of them. The next match takes any that are left.
 		next if $text =~ /\G(?:[ \t]*(?:[;#][^\n]*)?\n){1,1000}/gc;
@@ -209,11 +213,11 @@ sub _parse ( $text, $source ) {
 
 		my $start = pos( $text ) // 0;
 		my $number = 1 + substr( $text, 0, $start ) =~ tr/\n//;
-		my( $line ) = $text =~ /\G([^\n]*)/;
+		my $line = $text =~ /\G([^\n]*)/ ? $1 =~ tr{\r}{}dr : '';
 		_croak( "Syntax error at line $number of $source: '$line'" );
 		}
 
-	return { data => \%config, order => \@order };
+	return bless { data => \%config, order => \@order }, $class;
 	}
 
 # die at the line that called LinguINI or a subclass, as Carp does
@@ -245,10 +249,10 @@ A section object has a C<set> too:
 
 	$config->section( 'server' )->set( 'port', 8080 );
 
-The value is stored as a string. Nothing changes in the file until you
-call C<write>.
+Nothing changes in the file until you call C<write>. C<set> doesn't check
+anything, but C<write> dies if there's something that it can't write.
 
-Both kinds of C<set> return true, and die if they fail.
+Both kinds of C<set> return true.
 
 Give it decoded text, like the strings that you get, not bytes. LinguINI
 can't tell them apart, so C<write> encodes bytes a second time: C<Renée>
@@ -266,49 +270,18 @@ Text from outside your program, such as from C<@ARGV>, has to be decoded
 before you give it to C<set>. To print a value, put an encoding layer on
 the handle. See L</ENCODINGS>.
 
-It dies, and changes nothing, rather than take anything that wouldn't
-read back the same, such as:
-
-=over 4
-
-=item *
-
-a value, key, or section name with a newline, carriage return, or NUL,
-or with a space or tab at either end
-
-=item *
-
-a value or key with S<C< ; >> or S<C< # >> in it, or a value that ends
-with S<C< ;>> or S<C< #>>
-
-=item *
-
-a key that's empty, has C<=>, or starts with C<;>, C<#>, C<[>, or a byte
-order mark
-
-=item *
-
-a section name that's empty, has C<]>, or has a comment such as
-S<C< ; >> in it
-
-=back
-
-It also dies if the value is undefined or is a reference, and if the
-key or section name is a reference.
-
 =cut
 
-# the code for set and write is compiled only when one of them is called
-sub set ( $self, $section = undef, $key = undef, $value = undef ) {
-	local( $!, $@ );
-	state $rc = require LinguINI::Writer;
-	return LinguINI::Writer::_set( $self, $section, $key, $value );
+sub set ( $self, $section, $key, $value ) {
+	push $self->{order}->@*, $section
+		unless $section eq GLOBAL or $self->{data}{$section};
+	$self->{data}{$section}{$key} = $value;
+	return 1;
 	}
 
-sub LinguINI::Section::set ( $self, $key = undef, $value = undef ) {
-	local( $!, $@ );
-	state $rc = require LinguINI::Writer;
-	return LinguINI::Writer::_set_in_section( $self, $key, $value );
+sub LinguINI::Section::set ( $self, $key, $value ) {
+	$self->{$key} = $value;
+	return 1;
 	}
 
 =item write( $path ), write( $fh )
@@ -355,9 +328,34 @@ warns and writes an escape, such as C<\x{263a}>, in its place.
 It writes over the file in place, so an error while writing, such as a
 full disk, can leave part of a file.
 
-C<set> checks each value, and C<write> doesn't check them again. Change
-values only with C<set>: if you change the object's hash yourself, you can
-write a file that reads back differently, or not at all.
+It puts a value in double quotes only if it needs them to read back the
+same: when it has a space or tab at either end, has something in it that
+looks like a comment, such as S<C< ; >>, or is already in quotes. Then each
+quote in it gets a backslash. Every other value is written as it is, so
+most files work with programs that don't know about the quotes.
+
+There's no way to write some things, and it dies for them before it opens
+the file:
+
+=over 4
+
+=item *
+
+a value with a newline or carriage return, or that's undefined or a
+reference
+
+=item *
+
+a key that's empty, has C<=>, a newline, or a carriage return, starts with
+C<;>, C<#>, or C<[>, has a space or tab at either end, or has a comment such
+as S<C< ; >> in it
+
+=item *
+
+a section name that's empty, has C<]>, a newline, or a carriage return, has
+a space or tab at either end, or has a comment in it
+
+=back
 
 It returns true, and dies if it fails.
 
@@ -480,7 +478,10 @@ sub as_hash ( $self ) {
 	key = ; comment              the value is an empty string
 	key = #fff                   the value is "#fff"
 	key = a;b    key = a ;b      the values are "a;b" and "a ;b"
-	key = "a\n"                  quotes and backslashes are kept as they are
+	key = "a ; b"                the value is a ; b, without the quotes
+	key = "a \"b\""              the value is a "b"
+	key = "C:\new"               the value is C:\new
+	key = "a" "b"                the value is "a" "b", with all the quotes
 	key[] = a                    the key is "key[]"
 	a repeated key               the last one wins
 	a repeated section           the keys are merged
@@ -500,9 +501,22 @@ keeps colors such as C<#fff> and URLs such as C<http://h/#frag> whole.
 
 =item *
 
-There's no way to escape a comment, so a value can't contain S<C< ; >>
-or S<C< # >>. Neither can a key or a section name: C<[a ; b]> is an
-error.
+Double quotes around a whole value aren't part of it. Everything between
+them is, such as spaces at the ends and S<C< ; >>. Inside them, C<\"> is a
+quote. Every other backslash is only a backslash, so C<\n> isn't a newline,
+and a value still has to be on one line.
+
+=item *
+
+If there's any other quote between them, without a backslash, or anything
+but a comment after them, then the quotes are ordinary characters. So are
+single quotes, and the quotes and backslashes in a value that isn't in
+quotes.
+
+=item *
+
+A key or a section name can't be in quotes, and can't have a comment in it:
+C<[a ; b]> is an error.
 
 =item *
 
@@ -615,8 +629,11 @@ C<[a]b]> is an error.
 
 =item *
 
-It ignores a byte order mark, trims only spaces and tabs, and dies for
-a NUL character.
+It ignores a byte order mark, and trims only spaces and tabs.
+
+=item *
+
+It takes the double quotes off a value.
 
 =back
 

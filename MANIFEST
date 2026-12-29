@@ -20,6 +20,7 @@ t/long_lines.t
 t/object.t
 t/pod.t
 t/pod_coverage.t
+t/quotes.t
 t/set.t
 t/syntax.t
 t/test_manifest

@@ -104,12 +104,6 @@ subtest 'every way of reading keeps the order of the sections' => sub {
 	is written( $class->read_fh( open_source( '<', $path ) ) ), $text, 'read_fh';
 	};
 
-subtest 'a set that dies doesn\'t add a section' => sub {
-	my $config = $class->read_string( "[s]\n" );
-	ok ! eval { $config->set( 'new', 'k', "a\nb" ); 1 }, 'set dies';
-	is written( $config ), "[s]\n", 'only the old section is there';
-	};
-
 subtest 'keeps a file\'s permissions' => sub {
 	plan skip_all => 'needs Unix permissions' if $^O eq 'MSWin32';
 	my $path = make_file( "a=1\n" );
@@ -454,7 +448,7 @@ subtest 'random texts' => sub {
 		"k=v\n", "[s]\n", ' ; ', "\xE9", "\x{263A}", "\x{FEFF}", "\xA0",
 		);
 	my @names  = ( '.', 'a', 'b', 's', "\xE9" );
-	my @values = ( '', '1', 'x y', '#fff', 'a;b', "\x{263A}" );
+	my @values = ( '', '1', 'x y', '#fff', 'a;b', "\x{263A}", ' a ', 'a ; b', '"a"', 'a " ; \\', '\\' );
 	srand 1;
 
 	my( $good, @differ ) = ( 0 );

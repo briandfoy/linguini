@@ -1,6 +1,6 @@
-# This file is private to LinguINI. It has the code for set and write,
-# which LinguINI loads the first time either one is called, so a program
-# that only reads doesn't have to compile it.
+# This file is private to LinguINI. It has the code for write, which
+# LinguINI loads the first time it's called, so a program that only reads
+# doesn't have to compile it.
 package LinguINI::Writer;
 use v5.36;
 
@@ -15,7 +15,7 @@ LinguINI::Writer - private code for LinguINI
 =head1 DESCRIPTION
 
 This module is private to L<LinguINI>, which loads it when you call
-C<set> or C<write>. Don't use it yourself. Its subroutines can change at
+C<write>. Don't use it yourself. Its subroutines can change at
 any time.
 
 =head1 COPYRIGHT AND LICENSE
@@ -26,20 +26,18 @@ You may redistribute this under the terms of the Artistic License 2.0.
 
 =cut
 
-sub _set ( $self, $section, $key, $value ) {
-	my $string = _checked( $section, $key, $value );
-	push $self->{order}->@*, $section
-		unless $section eq LinguINI::GLOBAL or $self->{data}{$section};
-	$self->{data}{$section}{$key} = $string;
-	return 1;
-	}
+# The line for a key and its value, or die if it wouldn't read back the same.
+# Quotes keep a space at an end, a comment marker, or other quotes.
+sub _line ( $key, $value, $where ) {
+	LinguINI::_croak( "Could not write '$key'$where: the key would not read back the same" )
+		if $key eq '' or $key =~ m{\A[ \t;#\[]|[=\n\r]|[ \t](?:\z|[;#][ \t])};
+	LinguINI::_croak( "Could not write '$key'$where: it has no value" ) unless defined $value;
+	LinguINI::_croak( "Could not write '$key'$where: the value is a reference" ) if ref $value;
+	LinguINI::_croak( "Could not write '$key'$where: the value has a line ending" ) if $value =~ tr{\n\r}{};
 
-# a section object doesn't know its name, and the key is checked the same
-# way in any section
-sub _set_in_section ( $self, $key, $value ) {
-	my $string = _checked( LinguINI::GLOBAL, $key, $value );
-	$self->{$key} = $string;
-	return 1;
+	$value = '"' . $value =~ s{"}{\\"}gr . '"'
+		if $value =~ m{\A[ \t]|[ \t](?:\z|[;#](?:[ \t]|\z))|\A"[^"]*(?:(?<=\\)"[^"]*)*"\z};
+	return "$key=$value\n";
 	}
 
 sub _write ( $self, $target ) {
@@ -58,18 +56,25 @@ sub _write ( $self, $target ) {
 	my $name = $handle ? 'the filehandle' : "'$target'";
 
 	# Global keys, then each section in order. The keys aren't sorted, since
-	# that takes longer. With no space after the =, a value that starts with a
-	# comment marker, such as the one from "e=; x", reads back the same.
-	my $data = $self->{data};
-	my $global = $data->{+LinguINI::GLOBAL} // {};
+	# that takes longer. With no space after the =, a value can start with a
+	# comment marker.
 	my $output = '';
-	$output .= "$_=$global->{$_}\n" foreach keys %$global;
+	foreach my $section ( LinguINI::GLOBAL, $self->{order}->@* ) {
+		my $keys = $self->{data}{$section} // next;
+		my $where = $section eq LinguINI::GLOBAL ? '' : " in section '$section'";
+		LinguINI::_croak( "Could not write section '$section': the name would not read back the same" )
+			if $section !~ m{\A[^\] \t\n\r][^\]\n\r]*(?<![ \t])\z} or $section =~ m{[;#](?<=[ \t].)[ \t]};
+		$output .= "\n" if $where and $output ne '';
+		$output .= "[$section]\n" if $where;
 
-	foreach my $section ( $self->{order}->@* ) {
-		$output .= "\n" if $output ne '';
-		$output .= "[$section]\n";
-		my $keys = $data->{$section};
-		$output .= "$_=$keys->{$_}\n" foreach keys %$keys;
+		foreach my $key ( keys %$keys ) {
+			my $value = $keys->{$key};
+			# most keys and values need nothing, and this is a quick way to tell
+			$output .= "$key=$value\n", next
+				if length $key and length $value and ! ref $value
+				and ! ( $key =~ tr{= \t\n\r;#[}{} or $value =~ tr{\t\n\r;#"}{} or index( " $value ", '  ' ) >= 0 );
+			$output .= _line( $key, $value, $where );
+			}
 		}
 
 	# A handle that encodes gets characters, and everything else gets UTF-8. A
@@ -87,31 +92,6 @@ sub _write ( $self, $target ) {
 		or LinguINI::_croak( "Could not write $name: $!" );
 
 	return 1;
-	}
-
-# Return the value as a string, or die if it wouldn't read back the same
-sub _checked ( $section, $key, $value ) {
-	$_ //= '' foreach $section, $key;
-	LinguINI::_croak( "No value for '$key'" ) unless defined $value;
-	LinguINI::_croak( "Could not set '$key': the value is a reference" ) if ref $value;
-
-	my $string = "$value";
-	my $header = $section eq LinguINI::GLOBAL ? '' : "[$section]\n";
-
-	# the key goes first, where the parser would take a byte order mark from
-	# it, and the header after it
-	local $@;
-	my $read = eval {
-		local $SIG{__DIE__};  # the caller's hook is for the real error
-		LinguINI::_parse( "$key=$string\n$header", 'set' )->{data};
-		};
-	my $got = $read->{+LinguINI::GLOBAL}{$key};
-	my $where = $section eq LinguINI::GLOBAL ? '' : " in section '$section'";
-	LinguINI::_croak( "Could not set '$key'$where: it would not read back the same" )
-		if ref $section or ref $key or ! defined $got or $got ne $string
-		or $header ne '' && ! $read->{$section};
-
-	return $string;
 	}
 
 __PACKAGE__;

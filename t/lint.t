@@ -50,7 +50,7 @@ my @table = (
 	[ 'CR only',                 "a=1\rb=2\r",                        [] ],
 	[ 'a byte order mark',       "\x{FEFF}[s]\n",                     [] ],
 
-	[ 'a NUL character',         "a=1\nb=\0\n",                       [ error( 'nul', 2 ) ] ],
+	[ 'a NUL character',         "a=1\nb=\0\n",                       [ warning( 'nul', 2 ) ] ],
 	[ 'a bad line',              "a=1\nport: 80\n",                   [ syntax( 2, 'port: 80' ) ] ],
 	[ 'the line is as written',  "  abc ; c\n",                       [ syntax( 1, '  abc ; c' ) ] ],
 	[ 'a mark on a bad line',    "\x{FEFF}abc\n",                     [ syntax( 1, "\x{FEFF}abc" ) ] ],
@@ -86,9 +86,11 @@ my @table = (
 		warning( 'repeated-section', 4, section => 'server', first => 2 ),
 		] ],
 
-	[ 'double quotes',           qq(k = "Bob"\n),                     [ about_value( 'quoted-value', '"Bob"' ) ] ],
+	[ 'double quotes',           qq(k = "Bob"\n),                     [] ],
 	[ 'single quotes',           "k='Bob'",                           [ about_value( 'quoted-value', "'Bob'" ) ] ],
-	[ 'empty quotes',            'k=""',                              [ about_value( 'quoted-value', '""' ) ] ],
+	[ 'empty quotes',            'k=""',                              [] ],
+	[ 'two strings',             qq(k="a" "b"\n),                     [ about_value( 'quoted-value', '"a" "b"' ) ] ],
+	[ 'a comment in quotes',     qq(k="a ;b"\n),                      [] ],
 	[ 'one quote',               qq(k="\n),                           [] ],
 	[ 'quotes that differ',      qq(k="a'\n),                         [] ],
 	[ 'a quote at one end',      qq(k="a" b\n),                       [] ],
@@ -119,12 +121,12 @@ my @table = (
 	[ 'mixed line endings',      "a=1\r\nb=2\nc=3\rd=4\n",            [ warning( 'mixed-line-endings', 2 ) ] ],
 	[ 'a later difference',      "a=1\n\n; c\r\n",                    [ warning( 'mixed-line-endings', 3 ) ] ],
 
-	[ 'the order in one line',   "[s]\nk=a;b\r\nk=\"a ;b\"\r\n",
+	[ 'the order in one line',   "[s]\nk=a;b\r\nk='a ;b'\r\n",
 		[
 		warning( 'mixed-line-endings', 2 ),
 		warning( 'repeated-key', 3, section => 's', key => 'k', first => 2 ),
-		warning( 'quoted-value', 3, section => 's', key => 'k', value => '"a ;b"' ),
-		warning( 'comment-in-value', 3, section => 's', key => 'k', value => '"a ;b"' ),
+		warning( 'quoted-value', 3, section => 's', key => 'k', value => "'a ;b'" ),
+		warning( 'comment-in-value', 3, section => 's', key => 'k', value => "'a ;b'" ),
 		] ],
 	[ 'a section and its ending', "[s]\r\n[S]\n",
 		[
@@ -133,14 +135,14 @@ my @table = (
 		] ],
 	[ 'only the errors on a bad line', "a=1\r\nabc\n",                [ syntax( 2, 'abc' ) ] ],
 
-	[ 'after a bad header',      qq([s]\na=1\n [bad\na="q"\na=2\nA=3\n[s]\na=4\n),
+	[ 'after a bad header',      qq([s]\na=1\n [bad\na='q'\na=2\nA=3\n[s]\na=4\n),
 		[
 		syntax( 3, ' [bad' ),
-		warning( 'quoted-value', 4, key => 'a', value => '"q"' ),
+		warning( 'quoted-value', 4, key => 'a', value => "'q'" ),
 		warning( 'repeated-section', 7, section => 's', first => 1 ),
 		warning( 'repeated-key', 8, section => 's', key => 'a', first => 2 ),
 		] ],
-	[ 'a header with a NUL',     "a=1\n[s\0]\na=2\n",                 [ error( 'nul', 2 ) ] ],
+	[ 'a header with a NUL',     "a=1\n[s\0]\na=2\n",                 [ warning( 'nul', 2 ) ] ],
 	[ 'after another bad line',  "a=1\nabc\na=2\n",
 		[ syntax( 2, 'abc' ), warning( 'repeated-key', 3, section => '.', key => 'a', first => 1 ) ] ],
 
@@ -172,7 +174,7 @@ subtest 'bytes that aren\'t UTF-8' => sub {
 	my $path = make_file( 'bad.ini', "a=1\n; \xE9\nabc\xC3\n\xFF\0\n" );
 	is_deeply $class->check_file( $path ),
 		[ map +{ %$_, file => $path },
-			error( 'not-utf8', 2 ), error( 'not-utf8', 3 ), error( 'not-utf8', 4 ), error( 'nul', 4 ) ],
+			error( 'not-utf8', 2 ), error( 'not-utf8', 3 ), error( 'not-utf8', 4 ) ],
 		'each line is reported';
 
 	$path = make_file( 'header.ini', "a=1\n[\xE9]\na=2\n" );
@@ -304,7 +306,7 @@ subtest 'speed' => sub {
 	my $n = 100_000;
 	my @rows = (
 		[ 'many keys',            "k = v\n" x $n,                                   $n - 1 ],
-		[ 'many warnings',        "[s]\r\n" . qq(Key = "a ;b"\n) x $n,              3 * $n ],
+		[ 'many warnings',        "[s]\r\n" . "Key = 'a ;b'\n" x $n,                3 * $n ],
 		[ 'many bad lines',       "a bad line\n" x $n,                              $n ],
 		);
 

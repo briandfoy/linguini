@@ -111,9 +111,8 @@ sub _check ( $text, $from_file ) {
 		# byte order mark as the start of a file.
 		my( @errors, $config );
 		push @errors, 'not-utf8' if $from_file and ! utf8::decode( $line );
-		push @errors, 'nul' if index( $line, "\0" ) >= 0;
 		unless( @errors ) {
-			$config = eval { LinguINI::_parse( $number == 1 ? $line : "\n$line", 'the line' )->{data} }
+			$config = eval { LinguINI->_parse( $number == 1 ? $line : "\n$line", 'the line' )->{data} }
 				or push @errors, 'syntax';
 			}
 
@@ -155,8 +154,10 @@ sub _check ( $text, $from_file ) {
 
 			push @found, [ 'quoted-value', %about, value => $value ]
 				if $value =~ /\A(?:".*"|'.*')\z/s;
+			# the parser takes off double quotes, and those make it clear
+			my $quoted = $value !~ /\A"/ && $line =~ /\A[^=]*=[ \t]*"/;
 			push @found, [ 'comment-in-value', %about, value => $value ]
-				if $value =~ /[ \t][;#][^ \t]|[^ \t][;#][ \t]/;
+				if ! $quoted and $value =~ /[ \t][;#][^ \t]|[^ \t][;#][ \t]/;
 			push @found, [ 'odd-space', %about ] if $key =~ $odd_space;
 			push @found, [ 'odd-space', %about, value => $value ] if $value =~ $odd_space;
 			}
@@ -177,6 +178,7 @@ sub _check ( $text, $from_file ) {
 			push @found, [ 'odd-space', section => $name ] if $name =~ $odd_space;
 			}
 
+		push @found, [ 'nul' ] if index( $line, "\0" ) >= 0;
 		push @found, [ 'mixed-line-endings' ] if $differs;
 
 		foreach my $found ( @found ) {
@@ -224,15 +226,11 @@ warnings.
 
 The line has bytes that aren't UTF-8. This comes only from C<check_file>.
 
-=item nul
-
-The line has a NUL character.
-
 =item syntax
 
 The line isn't a key with a value, a section header, a comment, or blank.
 A C<[.]> header is one of these, since C<.> is reserved for the global
-section. A line with one of the other errors isn't checked for this.
+section. A line that isn't UTF-8 isn't checked for this.
 
 =back
 
@@ -269,8 +267,9 @@ reported once, where it first appears.
 
 =item quoted-value
 
-The value starts and ends with the same quote, C<'> or C<">. The quotes
-are part of the value.
+The value starts and ends with the same quote, C<'> or C<">, and the quotes
+are part of the value. LinguINI takes off double quotes around a whole
+value, so for those, this is a value such as C<"a" "b">.
 
 =item comment-in-value
 
@@ -278,7 +277,8 @@ The value seems to have a comment in it, such as C<80 ;note> or
 C<80; note>, but a comment needs a space or tab before its C<;> or C<#>,
 and a space, a tab, or the end of the line after it. A C<;> or C<#> that
 starts the value, such as in C<#fff>, doesn't count, and neither does one
-with no space on either side, such as in C<http://h/#top>.
+with no space on either side, such as in C<http://h/#top>. A value in double
+quotes is never reported.
 
 =item odd-space
 
@@ -286,6 +286,11 @@ A section name, key, or value starts or ends with whitespace other than a
 space or tab, such as a no-break space, or with C<U+200B> or C<U+FEFF>.
 LinguINI keeps it. If it's the value, the problem has C<value>, and if
 it's the key, it doesn't.
+
+=item nul
+
+The line has a NUL character. The file may be UTF-16 without a byte order
+mark.
 
 =item mixed-line-endings
 

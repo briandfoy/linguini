@@ -7,8 +7,7 @@ core modules. This file is not distributed.
 ## Layout
 
 * `lib/LinguINI.pm` is the module, with its docs.
-* `lib/LinguINI/Writer.pm` is private to it, and has the code for `set`
-  and `write`.
+* `lib/LinguINI/Writer.pm` is private to it, and has the code for `write`.
 * `lib/LinguINI/Lint.pm` is the linter, and `bin/lintguini` prints what
   it finds. LinguINI never loads it.
 * `$VERSION` is in all four of those files.
@@ -47,8 +46,8 @@ core modules. This file is not distributed.
 * LinguINI reads and writes only UTF-8. Anyone who wants something else
   converts it.
 * Every section name, key, and value that the module returns is a decoded
-  string. `read_file` dies if the file isn't UTF-8, and `set` takes
-  decoded strings.
+  string. `read_file` dies if the file isn't UTF-8, and `write` expects
+  decoded strings from `set`.
 * The handle for `read_fh` has to give UTF-8 bytes, and it dies if it
   doesn't. It doesn't look at the handle's layers. brian: "it's either
   UTF-8 or it's their fault". `read_string` takes characters.
@@ -66,12 +65,20 @@ core modules. This file is not distributed.
   the same line that Carp would give.
 * Each `require` in a sub is `state $rc = require ...`, so it runs only
   once. brian: "use the state trick with all `require` statements".
-* `set` checks a key and value by parsing the lines that would hold
-  them, so it always agrees with the parser. The key goes first, so both
-  `set`s refuse one that starts with a byte order mark.
-* `write` builds its whole output before it opens anything, but doesn't
-  check it. All the data comes from the parser or from `set`, which
-  refuses anything that wouldn't read back the same.
+* `set` only changes the hash. brian, about checking the value: "that's
+  only a problem when you write to a file, and that only happens in write.
+  just quote the values."
+* `write` builds its whole output before it opens anything. It puts double
+  quotes around a value that needs them to read back the same, and dies for
+  anything that can't be written, such as a value with a newline or a key
+  with `=`.
+* Reading takes double quotes off a whole value. Inside them, `;` and `#`
+  aren't comments and `\"` is a quote. brian: "there is no interpolation",
+  and "interior quotes are escaped though, and unescaped only if inside
+  quotes". Other backslashes are only backslashes. The last quote that can
+  end the value does, so `"C:\dir\"` is `C:\dir\`.
+* A value with a quote inside that has no backslash, such as `"a" "b"`,
+  isn't in quotes, so it keeps all of them.
 * `write` takes an object that overloads `""` as a path, unless it's an
   open handle.
 * `write` writes only the data: global keys, then each section after a
@@ -95,16 +102,17 @@ core modules. This file is not distributed.
 * A read that fails partway dies with the system's error. The module
   never parses part of a file. A good read can leave `$!` set, so data
   is refused only when the handle also reports an error.
-* Text with a NUL character anywhere dies, because it's probably
-  undecoded UTF-16.
+* A NUL is an ordinary character. brian had the check for undecoded UTF-16
+  taken out of `_parse`. The linter warns about NULs.
 * A long, strange line must not make parsing slow. `t/long_lines.t`
   checks that.
 * The module doesn't change the caller's `$!`, `$@` (unless it dies),
   `$/`, or strings.
 * The linter has at least one error exactly when `read_file` refuses the
   file's contents. It gives `_parse` one line at a time, so it repeats only
-  three of the parser's rules: the line endings, what starts a header, and
-  what isn't a comment. `t/lint.t` checks that they agree about errors.
+  four of the parser's rules: the line endings, what starts a header, what
+  isn't a comment, and where a value in quotes starts. `t/lint.t` checks
+  that they agree about errors.
 
 ## Settled decisions
 
@@ -116,16 +124,25 @@ core modules. This file is not distributed.
 * In a pattern with `\G`, don't require a character that can be far ahead.
   Perl looks for it in all the text that's left before each try, so the
   time grows with the square of the text's length. That's why `_parse`'s
-  key pattern has `[=\0]` and not `=`: text with NUL is refused first.
+  key patterns have `[=\r]` and `["\r]`: the text has no `\r` there.
   `t/long_lines.t` checks that.
 * Global keys are under `.`, the value of `GLOBAL`. `[.]` is refused, so
   nothing can collide with it.
 * `GLOBAL` is a sub with an empty prototype, so perl inlines it. The
   `constant` module would load other modules.
-* `set` and `write` load `LinguINI::Writer` the first time either is
-  called. With all the code in one file, loading took longer than loading
-  Config::Tiny, mostly in compile time, and a program that only reads
-  doesn't need that code.
+* `write` loads `LinguINI::Writer` the first time it's called, since a
+  program that only reads doesn't need that code.
+* `_parse` puts a `\r` before each `;` and `#` in a value in quotes, so
+  that removing the comments doesn't touch them, and takes it out with the
+  backslashes. It does that only if a quote follows a comment marker on
+  some line. Skipping those values while removing the comments took five
+  times as long.
+* `write` looks at each key and value with `tr` and `index`, and gives only
+  the odd ones to `_line`. Using patterns for all of them made `write` of
+  1,000 lines take 1.3 ms, not 0.24.
+* On perl v5.36, a line with more than 65,534 `\"` in it isn't read as
+  a value in quotes, and perl warns.
+* `_parse` is a class method, and blesses the object.
 * `write` ignores the file that was read, so comments and the order of the
   keys are lost. brian: "I want to ignore the original file and just write
   out the new one, not caring about order or comments." It used to keep
@@ -133,16 +150,15 @@ core modules. This file is not distributed.
   order, since brian said later that it's very important. Recording it
   while parsing takes about 4% longer on ordinary files.
 * `write` puts no space after the `=`. With one, a value such as the `; x`
-  in `e=; x` would become a comment. `set` checks a key and value in the
-  same form, so change the two together.
+  in `e=; x` would become a comment.
 * The linter doesn't have to be fast. brian: "the Linter can be as slow as
   it likes". Keep its code simple.
-* The linter depends on three of `_parse`'s rules: the line endings, what
-  starts a header, and what isn't a comment. `lintguini` depends on what a
-  `[.]` header looks like. Check those when you change `_parse`.
+* The linter depends on four of `_parse`'s rules: the line endings, what
+  starts a header, what isn't a comment, and where a value in quotes
+  starts. `lintguini` depends on what a `[.]` header looks like. Check those
+  when you change `_parse`.
 * `write` used to parse its output and compare it with the data. brian had
-  that dropped, since it took about two thirds of the time and only caught
-  code that changes the object's hash itself.
+  that dropped, since it took about two thirds of the time.
 * `write` appends each line to the output. Joining a list of lines took
   about 50% longer for a whole `write` of 1,000 lines.
 * `write` empties a file when it opens it. Writing over the old text and
