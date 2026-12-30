@@ -84,9 +84,9 @@ core modules. This file is not distributed.
 * `write` writes only the data: global keys, then each section after a
   blank line, as `key=value` lines that end in LF. `read_file` uses
   `:raw`, and so does `write` to a path.
-* `write` keeps the sections in order. brian: "it's very important that
-  sections retain their order". The keys are in any order, so tests can't
-  depend on it. brian: "don't sort the keys."
+* `sections` and `write` keep the sections in order. brian: "it's very
+  important that sections retain their order". The keys are in any order, so
+  tests can't depend on it. brian: "don't sort the keys."
 * `write` can write everything that the `read_*` methods can read, and it
   reads back the same. The one exception is a key that starts with a byte
   order mark, as when someone joins two files: the mark is lost if that key

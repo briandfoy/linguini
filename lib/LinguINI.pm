@@ -234,14 +234,13 @@ sub LinguINI::Section::get ( $self, $key ) {
 
 =item sections
 
-Returns the list of section names, sorted. C<GLOBAL> isn't in the list.
-In scalar context, returns the number of names in the list.
+Returns the list of section names in the order they were defined. C<GLOBAL>
+isn't in the list. In scalar context, returns the number of names in the list.
 
 =cut
 
 sub sections ( $self ) {
-	my @names = sort grep $_ ne GLOBAL, keys $self->{data}->%*;
-	return @names;
+	return $self->{order}->@*;
 	}
 
 =item as_hash

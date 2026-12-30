@@ -37,7 +37,18 @@ subtest 'gets values' => sub {
 	is $config->global( 'name' ), 'app', 'global';
 	is $config->get( '.', 'name' ), 'app', 'get with the global key';
 	is $config->section( $class->GLOBAL )->get( 'name' ), 'app', 'a section for the global keys';
-	is_deeply [ $config->sections ], [ qw(empty server) ], 'sections are sorted, without the global key';
+	is_deeply [ sort $config->sections ], [ qw(empty server) ], 'the sections don\'t include the global key';
+	};
+
+subtest 'sections are in the order they were defined' => sub {
+	my $config = $class->read_string( "g=1\n[q]\n[c]\na=1\n[x]\n[c]\nb=2\n[a]\n" );
+	is_deeply [ $config->sections ], [ qw(q c x a) ], 'from the text, with a repeated one in its first place';
+
+	$config->set( $_, 'k', 1 ) foreach qw(z c b);
+	is_deeply [ $config->sections ], [ qw(q c x a z b) ], 'new ones go at the end';
+
+	$_ = 'changed' foreach $config->sections;
+	is_deeply [ $config->sections ], [ qw(q c x a z b) ], 'changing the list doesn\'t change the object';
 	};
 
 subtest 'counts sections in scalar context' => sub {
