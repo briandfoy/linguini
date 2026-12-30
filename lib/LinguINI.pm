@@ -139,6 +139,17 @@ sub _parse ( $class, $text, $source ) {
 	$text =~ s{[ \t][;#](?:[ \t][^\n]*)?(?=\n|\z)}{}g
 		if index( $text, ';' ) >= 0 or index( $text, '#' ) >= 0;
 
+	# Join lines that end with a \. First remove the other comments, since one
+	# can end with a \ too. Then nothing needs the \r, and a joined value might
+	# not be in quotes anymore.
+	my $unjoined = $text;
+	if( index( $text, '\\' ) >= 0 and $text =~ m{\\[ \t]*(?:\n|\z)} ) {
+		$text =~ s{^[ \t]*(?:\[[^\]\n]*\][ \t]*)?\K[;#][^\n]*}{}gm;
+		$unjoined = $text;
+		$text =~ s{\\[ \t]*(?:\n[ \t]*|\z)}{}g;
+		$text =~ tr/\r//d;
+		}
+
 	my( %config, @order, $section );
 
 	while( 1 ) {
@@ -163,7 +174,11 @@ sub _parse ( $class, $text, $source ) {
 		# the end, perhaps after a last line with no line ending
 		last if $text =~ /\G[ \t]*(?:[;#][^\n]*)?\z/gc;
 
-		my $number = 1 + substr( $text, 0, pos( $text ) // 0 ) =~ tr/\n//;
+		# go past the good lines as they were before joining
+		my $good = substr( $text, 0, pos( $text ) // 0 ) =~ tr/\n//;
+		my @lines = split /\n/, $unjoined, -1;
+		my $number = 1;
+		while( $good-- ) { 1 while $lines[ $number++ - 1 ] =~ m{\\[ \t]*\z} }
 		my $line = $text =~ /\G([^\n]*)/ ? $1 =~ tr{\r}{}dr : '';
 		_croak( "Syntax error at line $number of $source: '$line'" );
 		}
@@ -324,6 +339,9 @@ sub write ( $self, $target = undef ) {
 	key = "a \"b\""              the value is a "b"
 	key = "C:\new"               the value is C:\new
 	key = "a" "b"                the value is "a" "b", with all the quotes
+	key = a \                    the line continues on the next one, so the
+	    b                        value is "a b"
+	key = "C:\dir\"              the value is C:\dir\
 	key[] = a                    the key is "key[]"
 	a repeated key               the last one wins
 	a repeated section           the keys are merged
@@ -352,6 +370,12 @@ If there's any other quote between them, without a backslash, or anything
 but a comment after them, then the quotes are ordinary characters. So are
 single quotes, and the quotes and backslashes in a value that isn't in
 quotes.
+
+=item *
+
+A C<\> at the end of a line, or right before its comment, continues the line on
+the next one. The C<\> and the spaces and tabs that start the next line go away.
+To end a value with a C<\>, put the value in quotes.
 
 =item *
 

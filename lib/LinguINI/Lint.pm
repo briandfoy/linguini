@@ -92,27 +92,42 @@ sub _check ( $text, $from_file ) {
 	my( %sections, %section_spellings, %keys, %key_spellings );
 	my( @problems, $mixed );
 
-	foreach my $number ( 1 .. ( @parts + 1 ) / 2 ) {
-		my( $line, $ending ) = @parts[ 2 * $number - 2, 2 * $number - 1 ];
-		my $differs = ! $mixed && defined $ending && $ending ne $parts[1];
-		$mixed ||= $differs;
+	my $last = ( @parts + 1 ) / 2;
+	my $next = 1;
+
+	while( $next <= $last ) {
+		# get a line, and the ones that it continues on
+		my $number = $next;
+		my( @lines, @errors, @others );
+		while( 1 ) {
+			my( $part, $ending ) = @parts[ 2 * $next - 2, 2 * $next - 1 ];
+			push @errors, [ 'not-utf8', $next ] if $from_file and ! utf8::decode( $part );
+			push @others, [ 'nul', line => $next ] if index( $part, "\0" ) >= 0;
+			if( ! $mixed and defined $ending and $ending ne $parts[1] ) {
+				push @others, [ 'mixed-line-endings', line => $next ];
+				$mixed = 1;
+				}
+			push @lines, $part;
+			last if ++$next > $last or ! _continues( $part );
+			}
+		my $line = join "\n", @lines;
 
 		# the parser says what a line is. After a newline, it doesn't take a
 		# byte order mark as the start of a file.
-		my( @errors, $config );
-		push @errors, 'not-utf8' if $from_file and ! utf8::decode( $line );
+		my $config;
 		unless( @errors ) {
 			$config = eval { LinguINI->_parse( $number == 1 ? $line : "\n$line", 'the line' )->{data} }
-				or push @errors, 'syntax';
+				or push @errors, [ 'syntax', $number ];
 			}
 
 		if( @errors ) {
 			# a line that wasn't decoded still has the bytes of a mark
 			$section = undef if $line =~ /\A(?:\x{FEFF}|\xEF\xBB\xBF)?[ \t]*\[/;
 
-			foreach my $type ( @errors ) {
-				my %problem = ( type => $type, level => 'error', line => $number );
-				$problem{text} = $line if $type eq 'syntax';
+			foreach my $error ( @errors ) {
+				my( $type, $where ) = @$error;
+				my %problem = ( type => $type, level => 'error', line => $where );
+				$problem{text} = $line =~ s/\\[ \t]*\n[ \t]*//gr if $type eq 'syntax';
 				push @problems, \%problem;
 				}
 			next;
@@ -145,7 +160,7 @@ sub _check ( $text, $from_file ) {
 			push @found, [ 'quoted-value', %about, value => $value ]
 				if $value =~ /\A(?:".*"|'.*')\z/s;
 			# the parser takes off double quotes, and those make it clear
-			my $quoted = $value !~ /\A"/ && $line =~ /\A[^=]*=[ \t]*"/;
+			my $quoted = $value !~ /\A"/ && $line =~ /\A[^=]*=(?:[ \t]|\\[ \t]*\n)*"/;
 			push @found, [ 'comment-in-value', %about, value => $value ]
 				if ! $quoted and $value =~ /[ \t][;#][^ \t]|[^ \t][;#][ \t]/;
 			push @found, [ 'odd-space', %about ] if $key =~ $odd_space;
@@ -168,16 +183,22 @@ sub _check ( $text, $from_file ) {
 			push @found, [ 'odd-space', section => $name ] if $name =~ $odd_space;
 			}
 
-		push @found, [ 'nul' ] if index( $line, "\0" ) >= 0;
-		push @found, [ 'mixed-line-endings' ] if $differs;
-
-		foreach my $found ( @found ) {
+		foreach my $found ( @found, @others ) {
 			my( $type, %about ) = @$found;
 			push @problems, { type => $type, level => 'warning', line => $number, %about };
 			}
 		}
 
 	return \@problems;
+	}
+
+# Whether the next line is part of this one. The parser knows, since a mark on
+# a line of its own is a syntax error there.
+sub _continues ( $line ) {
+	return 0 if index( $line, '\\' ) < 0;
+	my $mark = "\x{10FFFF}";
+	return 1 if eval { LinguINI->_parse( "$line\n$mark", 'the line' ) };
+	return $@ =~ /\ASyntax error at line 1 of the line: '.*$mark' at /s;
 	}
 
 =head1 PROBLEMS

@@ -43,6 +43,8 @@ my @table = (
 	[ 'many comments',               "; c\n" x $lines . 'a',        $lines + 1 ],
 	[ 'many headers',                "[a long name]\n" x $lines . 'a', $lines + 1 ],
 	[ 'many headers with comments',  "[a long name] ; c\n" x $lines . 'a', $lines + 1 ],
+	[ 'many continued values',       "k = a \\\n  b\n" x $lines . 'a', 2 * $lines + 1 ],
+	[ 'one value on many lines',     "k = a \\\n" . "  b \\\n" x $lines . "c\na", $lines + 3 ],
 	[ 'headers, comments, and blank lines', "[s]\n; c\n\n" x $lines . 'a', 3 * $lines + 1 ],
 	[ 'many keys',                   "k = v\n" x $lines . 'a',      $lines + 1 ],
 	);

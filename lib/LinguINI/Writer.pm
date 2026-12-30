@@ -27,7 +27,8 @@ You may redistribute this under the terms of the Artistic License 2.0.
 =cut
 
 # The line for a key and its value, or die if it wouldn't read back the same.
-# Quotes keep a space at an end, a comment marker, or other quotes.
+# Quotes keep a space or backslash at an end, a comment marker, or other
+# quotes.
 sub _line ( $key, $value, $where ) {
 	LinguINI::_croak( "Could not write '$key'$where: the key would not read back the same" )
 		if $key eq '' or $key =~ m{\A[ \t;#\[]|[=\n\r]|[ \t](?:\z|[;#][ \t])};
@@ -36,7 +37,7 @@ sub _line ( $key, $value, $where ) {
 	LinguINI::_croak( "Could not write '$key'$where: the value has a line ending" ) if $value =~ tr{\n\r}{};
 
 	$value = '"' . $value =~ s{"}{\\"}gr . '"'
-		if $value =~ m{\A[ \t]|[ \t](?:\z|[;#](?:[ \t]|\z))|\A"[^"]*(?:(?<=\\)"[^"]*)*"\z};
+		if $value =~ m{\A[ \t]|[ \t](?:\z|[;#](?:[ \t]|\z))|\\\z|\A"[^"]*(?:(?<=\\)"[^"]*)*"\z};
 	return "$key=$value\n";
 	}
 
@@ -72,7 +73,7 @@ sub _write ( $self, $target ) {
 			# most keys and values need nothing, and this is a quick way to tell
 			$output .= "$key=$value\n", next
 				if length $key and length $value and ! ref $value
-				and ! ( $key =~ tr{= \t\n\r;#[}{} or $value =~ tr{\t\n\r;#"}{} or index( " $value ", '  ' ) >= 0 );
+				and ! ( $key =~ tr{= \t\n\r;#[}{} or $value =~ tr{\t\n\r;#"\\}{} or index( " $value ", '  ' ) >= 0 );
 			$output .= _line( $key, $value, $where );
 			}
 		}

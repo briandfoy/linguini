@@ -79,6 +79,10 @@ core modules. This file is not distributed.
   end the value does, so `"C:\dir\"` is `C:\dir\`.
 * A value with a quote inside that has no backslash, such as `"a" "b"`,
   isn't in quotes, so it keeps all of them.
+* A `\` at the end of a line, after any comment is gone, continues the line
+  on the next one, and spaces at the start of the next line go away. brian:
+  "the \ at the end will just have to be quoted", so `write` puts a value
+  that ends in `\` in quotes, and `dir=C:\dir\` takes in the next line.
 * `write` takes an object that overloads `""` as a path, unless it's an
   open handle.
 * `write` writes only the data: global keys, then each section after a
@@ -109,7 +113,8 @@ core modules. This file is not distributed.
 * The module doesn't change the caller's `$!`, `$@` (unless it dies),
   `$/`, or strings.
 * The linter has at least one error exactly when `read_file` refuses the
-  file's contents. It gives `_parse` one line at a time, so it repeats only
+  file's contents. It gives `_parse` one line at a time, with any lines that
+  a `\` joins to it, and asks `_parse` if the line continues. It repeats only
   four of the parser's rules: the line endings, what starts a header, what
   isn't a comment, and where a value in quotes starts. `t/lint.t` checks
   that they agree about errors.
@@ -137,6 +142,10 @@ core modules. This file is not distributed.
   backslashes. It does that only if a quote follows a comment marker on
   some line. Skipping those values while removing the comments took five
   times as long.
+* `_parse` joins lines with one substitution over the whole text, which
+  brian asked for. The comments have to be gone by then, and so does each
+  `\r`, since joining can turn a value in quotes into one that isn't. The
+  text from before joining gives the line number for an error.
 * `write` looks at each key and value with `tr` and `index`, and gives only
   the odd ones to `_line`. Using patterns for all of them made `write` of
   1,000 lines take 1.3 ms, not 0.24.

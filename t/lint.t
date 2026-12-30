@@ -52,6 +52,16 @@ my @table = (
 
 	[ 'a NUL character',         "a=1\nb=\0\n",                       [ warning( 'nul', 2 ) ] ],
 	[ 'a bad line',              "a=1\nport: 80\n",                   [ syntax( 2, 'port: 80' ) ] ],
+
+	[ 'a continued value',       "a=1 \\\n  2 \\\n  3\nb=4\n",        [] ],
+	[ 'after a continued value', "a=1 \\\n  2\nb\n",                  [ syntax( 3, 'b' ) ] ],
+	[ 'a continued bad line',    "a=1\nb \\\n  c\n",                  [ syntax( 2, 'b c' ) ] ],
+	[ 'a \\ in a comment',       "; c \\\nb\n",                       [ syntax( 2, 'b' ) ] ],
+	[ 'a \\ in quotes',          qq(a="C:\\dir\\"\nb\n),              [ syntax( 2, 'b' ) ] ],
+	[ 'a NUL in a second line',  "a=1\\\n\0\n",                       [ warning( 'nul', 2 ) ] ],
+	[ 'mixed endings inside',    "a=1\\\n2\r\nb=3\n",                 [ warning( 'mixed-line-endings', 2 ) ] ],
+	[ 'a continued repeat',      "a=1\\\n2\na=3\\\n4\n",
+		[ warning( 'repeated-key', 3, section => '.', key => 'a', first => 1 ) ] ],
 	[ 'the line is as written',  "  abc ; c\n",                       [ syntax( 1, '  abc ; c' ) ] ],
 	[ 'a mark on a bad line',    "\x{FEFF}abc\n",                     [ syntax( 1, "\x{FEFF}abc" ) ] ],
 	[ 'every bad line',          "a\nb=1\n[\r\n=2",

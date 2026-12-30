@@ -35,6 +35,21 @@ my @table = (
 	[ 'periods in names',       "[.a]\n[a.]\n[..]\n",       { '.a' => {}, 'a.' => {}, '..' => {} } ],
 	[ 'no text',                '',                         {} ],
 	[ 'nothing but blanks',     "\n \t\n\n",                {} ],
+
+	[ 'a continued value',      "a=1 \\\n  2\nb=3\n",       { '.' => { a => '1 2', b => 3 } } ],
+	[ 'only its own spaces',    "a=1\\\n \t2\nb=3 \t\\\n4",   { '.' => { a => '12', b => "3 \t4" } } ],
+	[ 'three lines, and CRLFs', "a=1\\\r\n2\\\r\n3\r\nb=4", { '.' => { a => 123, b => 4 } } ],
+	[ 'spaces after the \\',    "a=1\\ \t\n2\n",            { '.' => { a => 12 } } ],
+	[ 'a comment after the \\', "a=1 \\ ; c\n2 ; d\nb=3\n", { '.' => { a => '1 2', b => 3 } } ],
+	[ 'a \\ in a comment',      "; c \\\na=1 ; d \\\n[s] ; e \\\nb=2\n", { '.' => { a => 1 }, s => { b => 2 } } ],
+	[ 'a comment in between',   "a=1\\\n; c\nb=2\n",        { '.' => { a => 1, b => 2 } } ],
+	[ 'a blank line ends it',   "a=1\\\n\nb=2\n",           { '.' => { a => 1, b => 2 } } ],
+	[ 'a \\ at the end',        "a=1\\",                    { '.' => { a => 1 } } ],
+	[ 'a \\ in quotes',         qq(a="C:\\dir\\"\nb=2\n),   { '.' => { a => 'C:\\dir\\', b => 2 } } ],
+	[ 'a \\ after quotes',      qq(a="1" \\\n"2"\n),        { '.' => { a => '"1" "2"' } } ],
+	[ 'quotes over two lines',  qq(a=" 1 \\\n 2 "\n),       { '.' => { a => ' 1 2 ' } } ],
+	[ 'markers in joined text', qq(a=" \\\nb=" ; c"\n),      { '.' => { a => '" b=" ; c"' } } ],
+	[ 'a \\ inside a value',    "a=1\\2\\ 3\n",             { '.' => { a => '1\\2\\ 3' } } ],
 	);
 
 foreach my $row ( @table ) {

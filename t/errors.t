@@ -23,6 +23,10 @@ my @table = (
 	[ 'a commented global key',   "[.] ; c\n",                 1,    '[.]' ],
 	[ 'a comment hiding the =',   "key ; b=1\n",               1,    'key' ],
 	[ 'lines after CRLFs',        "a=1\r\n\r\nabc\r\n",        3,    'abc' ],
+	[ 'after a continued line',   "a=1 \\\n 2 \\\n 3\nabc\n",  4,    'abc' ],
+	[ 'a continued bad line',     "a=1\nb \\\n  c\n",          2,    'b c' ],
+	[ 'after a \\ in a comment',  "a=1 \\\n2\n; c \\\nabc\n",  4,    'abc' ],
+	[ 'a continued header',       "[s] \\\na=1\n",             1,    '[s] a=1' ],
 	);
 
 foreach my $row ( @table ) {
