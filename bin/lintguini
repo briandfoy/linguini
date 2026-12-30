@@ -42,6 +42,9 @@ my %message = (
 	'comment-in-value' => sub ( $p ) {
 		'the value of ' . key_name( $p ) . ' looks like it has a comment, and LinguINI keeps it';
 		},
+	'key-in-value' => sub ( $p ) {
+		"this line looks like the key '$p->{other}', but it's part of the value of " . key_name( $p );
+		},
 	'odd-space' => sub ( $p ) {
 		my $what = exists $p->{value} ? 'the value of ' . key_name( $p )
 			: exists $p->{key} ? 'the key ' . key_name( $p )

@@ -57,6 +57,8 @@ my $every = make_file( 'every.ini', join '',
 	"[Server]\n",
 	"[server]\n",
 	"a = 1\r\n",
+	"dir = C:\\dir\\\n",
+	"port = 80\n",
 	);
 
 my @every_line = (
@@ -71,6 +73,7 @@ my @every_line = (
 	"8: warning: [Server] differs only in case from [server] on line 7, and LinguINI keeps both",
 	"9: warning: [server] is also on line 7, and LinguINI merges them",
 	"10: warning: this line doesn't end the same way as the first line",
+	"12: warning: this line looks like the key 'port', but it's part of the value of 'dir' in [server]",
 	);
 
 my $good     = make_file( 'good.ini', "a=1\n" );
@@ -85,7 +88,7 @@ subtest 'the text for every type' => sub {
 	is $err, '', 'nothing on standard error';
 
 	my %types = map { $_->{type} => 1 } LinguINI::Lint->check_file( $every )->@*;
-	is scalar keys %types, 11, 'the file has every type';
+	is scalar keys %types, 12, 'the file has every type';
 	};
 
 subtest 'the text for other keys and names' => sub {

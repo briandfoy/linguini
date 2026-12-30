@@ -163,6 +163,14 @@ sub _check ( $text, $from_file ) {
 			my $quoted = $value !~ /\A"/ && $line =~ /\A[^=]*=(?:[ \t]|\\[ \t]*\n)*"/;
 			push @found, [ 'comment-in-value', %about, value => $value ]
 				if ! $quoted and $value =~ /[ \t][;#][^ \t]|[^ \t][;#][ \t]/;
+
+			# A \ at the end of a value takes in the next line, even if that was
+			# meant to be a key. Leading space or quotes say it wasn't.
+			foreach my $index ( $quoted ? () : 1 .. $#lines ) {
+				next if $lines[$index] =~ /\A[ \t]/ or ! grep /=/, @lines[ 0 .. $index - 1 ];
+				my $inside = eval { LinguINI->_parse( "\n$lines[$index]", 'the line' )->{data}{'.'} } or next;
+				push @found, [ 'key-in-value', %about, line => $number + $index, other => keys %$inside ];
+				}
 			push @found, [ 'odd-space', %about ] if $key =~ $odd_space;
 			push @found, [ 'odd-space', %about, value => $value ] if $value =~ $odd_space;
 			}
@@ -217,7 +225,8 @@ The rest are there when they apply:
 	key      the key
 	value    the value
 	first    the line where the name was first used
-	other    the earlier name that differs only in case
+	other    the earlier name that differs only in case, or the name of
+	         the key in the value
 
 =head2 Errors
 
@@ -266,6 +275,12 @@ C<'Bob'>.
 
 The value has something that looks like a comment but isn't one, such as
 C<80 ;note>.
+
+=item key-in-value
+
+The value continues onto a line that looks like another key, since the line
+before it ends with a C<\>. If that C<\> is part of the value, put the value in
+quotes.
 
 =item odd-space
 
