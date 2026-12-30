@@ -150,12 +150,9 @@ lintguini - Report the problems in INI files
 
 =head1 DESCRIPTION
 
-This checks each file that you give it with L<LinguINI::Lint>, and prints
-each problem on a line, with the file name and line number. It never
-changes a file. L<LinguINI::Lint> describes each type of problem.
-
-An error means that L<LinguINI> refuses the file. A warning is for
-something that it accepts, but that probably isn't what you meant.
+Print the problems in each file. An error means that L<LinguINI> refuses
+the file, and a warning is for something that you probably didn't mean.
+See L<LinguINI::Lint> for the types of problems.
 
 =head2 Options
 
@@ -163,19 +160,14 @@ something that it accepts, but that probably isn't what you meant.
 
 =item --json
 
-Print one JSON array of the problems in all the files, and C<[]> if there
-are none. Each problem is the hash that L<LinguINI::Lint> describes.
+Print a JSON array of the problems in all the files. Each one is a hash
+that L<LinguINI::Lint> describes.
 
 =item --help
 
-Show how to use the program.
+Show the usage message.
 
 =back
-
-The output is UTF-8. A file name is taken to be UTF-8 if it can be. In
-the text output, control characters, invisible formatting characters such
-as C<U+200B>, and spaces other than the ordinary one are shown as
-C<\x{..}>.
 
 =head1 EXIT STATUS
 
@@ -183,7 +175,7 @@ C<\x{..}>.
 
 =item C<0>
 
-There are no errors, though there can be warnings.
+There are no errors, but there may be warnings.
 
 =item C<1>
 
@@ -191,8 +183,7 @@ There's at least one error.
 
 =item C<2>
 
-A file couldn't be read, or the program was called wrongly. The reason
-goes to standard error, and the other files are still checked.
+A file couldn't be read, or the arguments were wrong.
 
 =back
 
