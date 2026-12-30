@@ -144,10 +144,12 @@ sub _parse ( $class, $text, $source ) {
 	# not be in quotes anymore.
 	my $unjoined = $text;
 	if( index( $text, '\\' ) >= 0 and $text =~ m{\\[ \t]*(?:\n|\z)} ) {
-		$text =~ s{^[ \t]*(?:\[[^\]\n]*\][ \t]*)?\K[;#][^\n]*}{}gm;
+		# looking at a line's first character is a quick way to skip most lines
+		$text =~ s{^(?=[ \t\[;#])[ \t]*(?:\[[^\]\n]*\][ \t]*)?\K[;#][^\n]*}{}gm
+			if index( $text, ';' ) >= 0 or index( $text, '#' ) >= 0;
 		$unjoined = $text;
 		$text =~ s{\\[ \t]*(?:\n[ \t]*|\z)}{}g;
-		$text =~ tr/\r//d;
+		$text =~ tr/\r//d if $quotes;
 		}
 
 	my( %config, @order, $section );
