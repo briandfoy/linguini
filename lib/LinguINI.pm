@@ -211,8 +211,7 @@ sub _parse ( $class, $text, $source ) {
 		# the end, perhaps after a last line with no line ending
 		last if $text =~ /\G[ \t]*(?:[;#][^\n]*)?\z/gc;
 
-		my $start = pos( $text ) // 0;
-		my $number = 1 + substr( $text, 0, $start ) =~ tr/\n//;
+		my $number = 1 + substr( $text, 0, pos( $text ) // 0 ) =~ tr/\n//;
 		my $line = $text =~ /\G([^\n]*)/ ? $1 =~ tr{\r}{}dr : '';
 		_croak( "Syntax error at line $number of $source: '$line'" );
 		}
