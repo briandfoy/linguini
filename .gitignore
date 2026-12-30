@@ -5,6 +5,15 @@ Makefile
 blib
 pm_to_blib
 *.icloud
+/META.json
+/META.yml
+/MYMETA.*
+/LinguINI-*
+/*.tar.gz
+cover_db/
+nytprof.out
+.claude/
+.superpowers/
 
 cooker_report.txt
 
