@@ -13,19 +13,26 @@ LinguINI - A lean INI file reader and writer
 
 =head1 SYNOPSIS
 
+Read a config file:
+
 	use LinguINI;
 
 	my $config = LinguINI->read_file( 'app.ini' );
 
-	# or from a string, or from an open filehandle
-	my $from_string = LinguINI->read_string( $text );
-	my $from_handle = LinguINI->read_fh( $fh );
+Also from a string, or from an open filehandle:
+
+	my $config = LinguINI->read_string( $text );
+	my $config = LinguINI->read_fh( $fh );
 
 	my $name = $config->global( 'name' );  # global key
 	my $port = $config->get( 'server', 'port' );
 	my $same = $config->section( 'server' )->get( 'port' );
 
-	my $hash = $config->as_hash;           # a plain hash of hashes
+Just get a hash:
+
+	my $hash = $config->as_hash;
+
+Set some values and write a file:
 
 	$config->set( 'server', 'port', 8080 );
 	$config->section( 'server' )->set( 'host', 'example.com' );
@@ -33,80 +40,46 @@ LinguINI - A lean INI file reader and writer
 
 =head1 DESCRIPTION
 
-LinguINI reads INI files. It's meant to be small and fast, and it uses
-only modules that come with Perl. It needs Perl v5.36 or later.
+LinguINI reads UTF-8-encoded INI-style files using only core Perl v5.36 or
+later. Input and output are UTF-8, so if you want to use this for other
+encodings, you have to do that on your own.
 
-LinguINI reads and writes only UTF-8. For anything else, convert the text
-yourself, before you read it and after you write it. Every section name,
-key, and value that you get is a decoded Perl string. See L</ENCODINGS>.
+This module aims to be small and fast, so it's not going to waste time
+trying to recover from errors and accommodate every feature someone can dream
+up. It should be faster than any parser on CPAN for most files.
 
-A file like this:
+My particular use needed to remember the order of the sections, so that's
+a feature too.
+
+=head2 The format
+
+There's no INI specification that people agree on, so this module makes
+some choices.
+
+A file can start with key-value pairs outside of a section. This will be in
+the section named with the string in the C<GLOBAL> constant (which is just
+a literal dot, C<.>):
 
 	name = example
+
+Keys can be organized into sections:
 
 	[server]
 	port = 8080
 
-gives you an object that gets each part:
-
-	$config->global( 'name' );           # 'example'
-	$config->get( 'server', 'port' );    # '8080'
-	$config->sections;                   # ( 'server' )
-
-Keys that come before any section are global. They're in the section
-named C<.>, which is the value of C<GLOBAL>. No section in a file can
-use that name.
-
-The C<as_hash> method gives you the same data as a plain hash of hashes:
-
-	{
-	'.'    => { name => 'example' },
-	server => { port => '8080' },
-	}
-
-The C<.> entry is there only if the file has global keys.
-
-You can change the object with C<set> and save it with C<write>. The
-object has only the data and the order of the sections, so if you write
-over the file that you read, you lose its comments.
-
-LinguINI has no options, and it doesn't delete keys or sections, list
-them in the file's order, interpolate values, include other files, read
-here-documents, continue lines, or give values types.
-
-=head1 METHODS
+Beyond that, see L</Config file syntax> for details.
 
 =head2 Reading
 
-These three are class methods. Each one returns an object. Input with
-no sections or keys gives an object with nothing in it.
-
-They never guess. They die on the first line they can't parse, with the
-line number, the source, and the text of that line, and the message
-points at your line that called the method:
-
-	Syntax error at line 12 of app.ini: 'abc' at script.pl line 8.
-
-The source is the file name, C<the filehandle>, or C<the string>. The
-quoted text is the line after LinguINI has removed any comment.
-
-A message can have characters from the file in it, so printing one needs
-an encoding layer on the handle. A file name in a message stays as you
-gave it, so a name with non-ASCII bytes can look garbled when you print it
-through that layer.
+The parser gives up on the first error and does not try to recover. Without
+that, this could not be as fast as I needed it.
 
 =over 4
 
-=item read_file( $path )
+=item CLASS->read_file( FILE )
 
-Reads the file at C<$path>, which has to be UTF-8, and returns its
-object. The section names, keys, and values are decoded strings. As for
-C<write>, C<$path> can also be an object that stringifies to a path.
-
-It dies if there's no file name (C<$path> is undefined or empty), if it
-can't open or read the file, or if the file isn't UTF-8. The message
-names the file, and has the system's reason if the system gave one. If a
-read fails partway, it dies, and never parses just the part it got.
+Create an object from C<FILE> by opening it and passing the filehandle to
+C<read_fh>. The file must be UTF-8 encoded.
 
 =cut
 
@@ -118,30 +91,14 @@ sub read_file ( $class, $path = undef ) {
 	return $class->read_fh( $fh, $path );
 	}
 
-=item read_fh( $fh )
+=item CLASS->read_fh( FILEHANDLE )
 
-Reads from the current position of C<$fh> to the end, returns the
-object, and leaves the handle open. It takes any open filehandle, including an
-L<IO::File> object, a glob such as C<*STDIN>, and a tied handle. A tied
-handle gets one C<READLINE> call with C<$/> undefined, and has to return
-all of its text then. Your own setting of C<$/> doesn't matter.
-
-Line numbers in errors count from where the reading started.
-
-The handle has to give UTF-8 bytes. LinguINI decodes them, so open the
-file without a layer that decodes, such as C<:utf8> or
-C<:encoding(UTF-8)>. If you have text that's already decoded, use
-C<read_string>.
-
-It dies if C<$fh> isn't an open filehandle (a file name isn't one), if
-reading fails, or if what it reads isn't UTF-8 bytes. The message has the
-system's reason if the system gave one. If a read fails partway, it dies,
-and never parses just the part it got.
+Create an object from the contents read from C<FILEHANDLE>. This filehandle
+must return raw bytes since C<read_fh> will decode it. The real work is
+done by C<_parse>.
 
 =cut
 
-# Only read_file gives a path, which is for the messages. It has just opened
-# the handle, so there's no need to load Scalar::Util to check it.
 sub read_fh ( $class, $fh = undef, $path = undef ) {
 	local( $!, $@, $/ );
 	state $rc = require Scalar::Util unless defined $path;
@@ -159,16 +116,9 @@ sub read_fh ( $class, $fh = undef, $path = undef ) {
 	return $class->_parse( $text, $path // $name );
 	}
 
-=item read_string( $text )
+=item CLASS->read_string( TEXT )
 
-Parses C<$text> and returns its object. Your string doesn't change.
-
-C<$text> is decoded text: each character is a character, not a byte of
-some encoding. LinguINI can't tell the two apart, so if you give it UTF-8
-bytes, you get the bytes back as your strings, and C<write> encodes them
-a second time.
-
-It dies if C<$text> is undefined.
+Call C<_parse> with C<TEXT>, which should be Perl character data.
 
 =cut
 
@@ -177,7 +127,6 @@ sub read_string ( $class, $text = undef ) {
 	return $class->_parse( $text, 'the string' );
 	}
 
-# the object's hash: the data, and the section names in the text's order
 sub _parse ( $class, $text, $source ) {
 	$text =~ s/\A\x{FEFF}//;
 	$text =~ s/\r\n?/\n/g if index( $text, "\r" ) >= 0;
@@ -192,22 +141,25 @@ sub _parse ( $class, $text, $source ) {
 
 	my( %config, @order, $section );
 
-	# each match starts where the last one ended, and takes a whole line
 	while( 1 ) {
 		# A key with a value in quotes. In these two patterns, [=\r] is only ever
 		# a =, and ["\r] a ". With a plain = or ", perl looks for one in all
 		# the text ahead before each try. The do keeps $1 from the first match.
 		( $section //= $config{+GLOBAL} //= {} )->{$1} = do { $2 =~ s{\\(?=")|\r}{}gr }, next
 			if $quotes and $text =~ /\G[ \t]*([^= \t\n;#\[](?:[^=\n]*[^= \t\n])?)[ \t]*[=\r][ \t]*["\r]([^"\n]*(?:(?<=\\)"[^"\n]*)*)["\r][ \t]*(?:\n|\z)/gc;
+
 		# any other key and its value
 		( $section //= $config{+GLOBAL} //= {} )->{$1} = $2, next
 			if $text =~ /\G[ \t]*([^= \t\n;#\[](?:[^=\n]*[^= \t\n])?)[ \t]*[=\r][ \t]*([^\n]*[^ \t\n]|)[ \t]*(?:\n|\z)/gc;
+
 		# Blank lines and comments. With + for the count, perl v5.36 warns about
 		# more than 65,534 of them. The next match takes any that are left.
 		next if $text =~ /\G(?:[ \t]*(?:[;#][^\n]*)?\n){1,1000}/gc;
+
 		# a section header. push returns a true value.
 		$section = $config{$1} // ( push( @order, $1 ) && ( $config{$1} = {} ) ), next
 			if $text =~ /\G[ \t]*\[[ \t]*(?!\.[ \t]*\])([^\] \t\n](?:[^\]\n]*[^\] \t\n])?)[ \t]*\][ \t]*(?:[;#][^\n]*)?(?:\n|\z)/gc;
+
 		# the end, perhaps after a last line with no line ending
 		last if $text =~ /\G[ \t]*(?:[;#][^\n]*)?\z/gc;
 
@@ -219,7 +171,6 @@ sub _parse ( $class, $text, $source ) {
 	return bless { data => \%config, order => \@order }, $class;
 	}
 
-# die at the line that called LinguINI or a subclass, as Carp does
 sub _croak ( $message ) {
 	my( $i, @from ) = 0;
 	while( my @caller = caller $i++ ) {
@@ -227,147 +178,6 @@ sub _croak ( $message ) {
 		last unless $from[0] =~ /\ALinguINI(?:::|\z)/ or $from[0]->isa( 'LinguINI' );
 		}
 	die "$message at $from[1] line $from[2].\n";
-	}
-
-=back
-
-=head2 Setting and writing
-
-=over 4
-
-=item set( $section, $key, $value )
-
-Changes the value of C<$key> in C<$section>, or creates the key, and the
-section too if it isn't there. Use C<GLOBAL> as the section for a global
-key:
-
-	$config->set( 'server', 'port', 8080 );
-	$config->set( LinguINI->GLOBAL, 'name', 'app' );
-
-A section object has a C<set> too:
-
-	$config->section( 'server' )->set( 'port', 8080 );
-
-Nothing changes in the file until you call C<write>. C<set> doesn't check
-anything, but C<write> dies if there's something that it can't write.
-
-Both kinds of C<set> return true.
-
-Give it decoded text, like the strings that you get, not bytes. LinguINI
-can't tell them apart, so C<write> encodes bytes a second time: C<Renée>
-ends up in the file as C<RenÃ©e>, with no error. A script with non-ASCII
-text typed into it needs C<use utf8>:
-
-	use utf8;   # this script is saved as UTF-8
-	use LinguINI;
-
-	my $config = LinguINI->read_file( 'app.ini' );
-	$config->set( 'server', 'owner', 'Renée' );
-	$config->write( 'app.ini' );
-
-Text from outside your program, such as from C<@ARGV>, has to be decoded
-before you give it to C<set>. To print a value, put an encoding layer on
-the handle. See L</ENCODINGS>.
-
-=cut
-
-sub set ( $self, $section, $key, $value ) {
-	push $self->{order}->@*, $section
-		unless $section eq GLOBAL or $self->{data}{$section};
-	$self->{data}{$section}{$key} = $value;
-	return 1;
-	}
-
-sub LinguINI::Section::set ( $self, $key, $value ) {
-	$self->{$key} = $value;
-	return 1;
-	}
-
-=item write( $path ), write( $fh )
-
-Writes the object to the file at C<$path>, or to the open filehandle
-C<$fh>:
-
-	$config->write( 'app.ini' );
-	$config->write( \*STDOUT );
-
-A path can also be an object that stringifies to one, such as a
-L<Path::Tiny> or L<Mojo::File> object. An object that's also an open
-filehandle, such as one from L<File::Temp>, is used as a filehandle.
-
-It writes only the object's data, and ignores the file that you read. If
-you write over that file, its comments, blank lines, and spacing are
-gone, and so is the order of its keys. The output looks like this:
-
-	name=example
-
-	[server]
-	host=example.com
-	port=8080
-
-Global keys come first, and then the sections, with a blank line between
-them. The sections keep the order that they first had in the text you
-read, and new ones go at the end, in the order that you added them. The
-keys in each section are in no particular order, and it can be different
-each time your program runs.
-
-There's no byte order mark. Every line in a file at a path ends in LF, on
-Windows too. For CRLF, use a handle with the C<:crlf> layer, which is the
-default for a handle on Windows.
-
-A file at a path is always written as UTF-8.
-
-A handle is written at its current position and is left open. Since
-LinguINI doesn't close it, check C<close> yourself to know that the text
-got to the file. A handle with a layer that encodes gets characters, and
-the layer encodes them. Any other handle, a tied one included, gets UTF-8
-bytes. If the layer's encoding can't hold one of the characters, Perl
-warns and writes an escape, such as C<\x{263a}>, in its place.
-
-It writes over the file in place, so an error while writing, such as a
-full disk, can leave part of a file.
-
-It puts a value in double quotes only if it needs them to read back the
-same: when it has a space or tab at either end, has something in it that
-looks like a comment, such as S<C< ; >>, or is already in quotes. Then each
-quote in it gets a backslash. Every other value is written as it is, so
-most files work with programs that don't know about the quotes.
-
-There's no way to write some things, and it dies for them before it opens
-the file:
-
-=over 4
-
-=item *
-
-a value with a newline or carriage return, or that's undefined or a
-reference
-
-=item *
-
-a key that's empty, has C<=>, a newline, or a carriage return, starts with
-C<;>, C<#>, or C<[>, has a space or tab at either end, or has a comment such
-as S<C< ; >> in it
-
-=item *
-
-a section name that's empty, has C<]>, a newline, or a carriage return, has
-a space or tab at either end, or has a comment in it
-
-=back
-
-It returns true, and dies if it fails.
-
-It dies if there's no file name, if C<$fh> isn't an open filehandle, or
-if it can't open, write, or close the file. The message has the system's
-reason.
-
-=cut
-
-sub write ( $self, $target = undef ) {
-	local( $!, $@ );
-	state $rc = require LinguINI::Writer;
-	return LinguINI::Writer::_write( $self, $target );
 	}
 
 =back
@@ -386,9 +196,9 @@ C<< $config->section( 'nope' )->get( 'port' ) >> dies.
 The constant C<.>, which is the name of the section that has the global
 keys. Call it as C<< LinguINI->GLOBAL >>.
 
-=item get( $section, $key )
+=item get( SECTION, KEY )
 
-Returns the value of C<$key> in C<$section>, or C<undef>. Use C<GLOBAL>
+Returns the value of C<KEY> in C<SECTION>, or C<undef>. Use C<GLOBAL>
 as the section for a global key.
 
 =cut
@@ -397,10 +207,9 @@ sub get ( $self, $section, $key ) {
 	return $self->{data}{$section} && $self->{data}{$section}{$key};
 	}
 
-=item global( $key )
+=item global( KEY )
 
-Returns the value of the global key C<$key>, or C<undef>. It's the same
-as C<< get( LinguINI->GLOBAL, $key ) >>.
+Returns the value of the global key C<KEY>.
 
 =cut
 
@@ -408,24 +217,10 @@ sub global ( $self, $key ) {
 	return $self->get( GLOBAL, $key );
 	}
 
-=item section( $name )
+=item section( NAME )
 
-Returns an object for the section C<$name>, or C<undef> if there's no
-such section. The section object has two methods:
-
-	my $port = $config->section( 'server' )->get( 'port' );
-	$config->section( 'server' )->set( 'port', 8080 );
-
-Its C<get( $key )> returns the value, or C<undef>. Its
-C<set( $key, $value )> is the same as C<set> on the config object, for
-this section.
-
-If there's no section C<nope>, C<< $config->section( 'nope' )->get( 'port' ) >>
-dies, because C<section> returns C<undef>. To get C<undef> instead, use
-C<< $config->get( 'nope', 'port' ) >>.
-
-C<< section( LinguINI->GLOBAL ) >> is the global keys, and is C<undef> if
-there are none. A section with no keys still has an object.
+Returns an object for the section C<NAME>, or C<undef> if there's no
+such section.
 
 =cut
 
@@ -463,7 +258,56 @@ sub as_hash ( $self ) {
 
 =back
 
-=head1 SYNTAX
+=head2 Setting and writing
+
+All values are Perl character data.
+
+=over 4
+
+=item set( SECTION, KEY, VALUE )
+
+Set the value of C<KEY> in C<SECTION> to C<VALUE>:
+
+	$config->set( 'server', 'port', 8080 );
+	$config->set( LinguINI->GLOBAL, 'name', 'app' );
+
+This is also available through the object returned by C<section>:
+
+	$config->section( 'server' )->set( 'port', 8080 );
+
+=cut
+
+sub set ( $self, $section, $key, $value ) {
+	push $self->{order}->@*, $section
+		unless $section eq GLOBAL or $self->{data}{$section};
+	$self->{data}{$section}{$key} = $value;
+	return 1;
+	}
+
+sub LinguINI::Section::set ( $self, $key, $value ) {
+	$self->{$key} = $value;
+	return 1;
+	}
+
+=item write( PATH ), write( FH )
+
+Write the config data to either C<PATH>, or C<FH>. The order of sections
+is preserved from the original reading. Values with special characters are
+quoted. Anything not supported makes C<write> die.
+
+
+=cut
+
+sub write ( $self, $target = undef ) {
+	local( $!, $@ );
+	state $rc = require LinguINI::Writer;
+	return LinguINI::Writer::_write( $self, $target );
+	}
+
+=back
+
+
+=head2 Config file syntax
 
 	Input                        Result
 	---------------------------  ------------------------------------------
@@ -500,10 +344,8 @@ keeps colors such as C<#fff> and URLs such as C<http://h/#frag> whole.
 
 =item *
 
-Double quotes around a whole value aren't part of it. Everything between
-them is, such as spaces at the ends and S<C< ; >>. Inside them, C<\"> is a
-quote. Every other backslash is only a backslash, so C<\n> isn't a newline,
-and a value still has to be on one line.
+Double quotes around a whole value aren't part of the value. Everything inside
+the quotes are literals, except for C<\">, which escapes a literal double quote.
 
 =item *
 
@@ -542,103 +384,21 @@ Section names and keys are case-sensitive.
 
 =back
 
-=head1 ENCODINGS
-
-LinguINI reads and writes only UTF-8. For anything else, convert the text
-yourself, before you read it and after you write it. There's no encoding
-option. A UTF-16 file, for example, has to be converted to UTF-8.
-
-A file holds bytes, and your program works with text: characters such as
-C<é>. C<read_file> gives you text, which Perl calls decoded strings, and
-C<write> turns it back into UTF-8. Anything that you give to C<set> has to
-be text too. If you give it bytes, C<write> encodes them a second time:
-C<Renée> ends up in the file as C<RenÃ©e>, and nothing warns you, because
-LinguINI can't tell bytes from text.
-
-So save a script that has non-ASCII characters in it as UTF-8 and add
-C<use utf8>, decode text that comes from outside your program, such as
-from C<@ARGV>, and put an encoding layer on a handle before you print a
-value to it:
-
-	use v5.36;
-	use utf8;    # the script has non-ASCII text in it
-	use LinguINI;
-
-	binmode STDOUT, ':encoding(UTF-8)';
-
-	my $config = LinguINI->read_file( 'app.ini' );
-	$config->set( 'server', 'owner', 'Renée' );
-
-	# an argument arrives as bytes
-	my $editor = $ARGV[0] // 'nobody';
-	utf8::decode( $editor ) or die "The name isn't UTF-8\n";
-	$config->set( 'server', 'editor', $editor );
-
-	print $config->get( 'server', 'owner' ), "\n";
-	$config->write( 'app.ini' );
-
-To convert a file as you read it, open it with an encoding layer, read all
-of its text yourself, and give that to C<read_string>. C<read_fh> takes
-only UTF-8 bytes. To convert as you write, give C<write> a handle with an
-encoding layer. If you open a file for writing yourself, that empties it,
-so read it first, and it stays empty if C<write> then dies.
-
-=head1 DIFFERENCES FROM CONFIG::TINY
-
-LinguINI isn't a drop-in replacement for L<Config::Tiny>:
+=head1 SEE ALSO
 
 =over 4
 
-=item *
+=item L<LinguINI::Lint>
 
-Global keys are in the section named C<.>, not C<_>. A C<[_]> section is
-an ordinary section, and C<[.]> is an error.
+=item L<lintguini>
 
-=item *
+=item L<Config::Tiny>
 
-It dies on errors instead of returning C<undef> and setting C<errstr>.
+=item L<Config::IniFiles>
 
-=item *
-
-You get values with methods such as C<get>, not from the object's hash.
-The C<as_hash> method gives you a plain hash.
-
-=item *
-
-C<read_file> takes the place of C<read>, and has no encoding argument.
-
-=item *
-
-You change values with C<set>, not in the object's hash, and there's no
-way to delete them.
-
-=item *
-
-C<key[]> is an ordinary key, not an array.
-
-=item *
-
-A C<#> after a value can start a comment: C<key = a # b> gives C<a>. A
-C<;> or C<#> at the end of a value, after a space, is a comment too.
-
-=item *
-
-A comment after a section header can start with C<#>. A header such as
-C<[a]b]> is an error.
-
-=item *
-
-It ignores a byte order mark, and trims only spaces and tabs.
-
-=item *
-
-It takes the double quotes off a value.
+=item L<Config::INI>
 
 =back
-
-=head1 SEE ALSO
-
-L<LinguINI::Lint>, L<lintguini>, L<Config::Tiny>, L<Config::IniFiles>, L<Config::INI>
 
 =head1 SOURCE AVAILABILITY
 
