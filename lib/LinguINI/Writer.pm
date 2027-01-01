@@ -4,7 +4,7 @@
 package LinguINI::Writer;
 use v5.36;
 
-our $VERSION = '0.001_01';
+our $VERSION = '1.001';
 
 =encoding utf8
 

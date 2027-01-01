@@ -1,7 +1,7 @@
 package LinguINI;
 use v5.36;
 
-our $VERSION = '0.001_01';
+our $VERSION = '1.001';
 
 sub GLOBAL :prototype() { '.' }
 

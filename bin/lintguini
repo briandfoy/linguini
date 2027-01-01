@@ -5,7 +5,7 @@ no warnings 'utf8';  # a file can have surrogates, which LinguINI takes
 use Getopt::Long;
 use LinguINI::Lint;
 
-our $VERSION = '0.001_01';
+our $VERSION = '1.001';
 
 my $usage = <<~'USAGE';
 	Usage: lintguini [--json] FILE...
