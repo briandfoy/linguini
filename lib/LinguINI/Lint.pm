@@ -4,7 +4,7 @@ no warnings 'utf8';  # a file can have surrogates, which LinguINI takes
 
 use LinguINI ();
 
-our $VERSION = '1.001';
+our $VERSION = '1.001_001';
 
 # a space other than a space or tab, or a character with no width, at an end
 my $odd_space = qr/\A[\s\x{200B}\x{FEFF}]|[\s\x{200B}\x{FEFF}]\z/;
