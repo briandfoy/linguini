@@ -46,9 +46,22 @@ package TiedHandle {
 	}
 
 subtest 'reads a file' => sub {
-	my $path = make_file( 'plain.ini', "a=1\r\n[s]\r\nb=2\r\n" );
+	my $path = make_file( 'plain.ini', "a=1\n[s]\nb=2\n" );
 	is_deeply $class->read_file( $path )->as_hash, { '.' => { a => 1 }, s => { b => 2 } },
 		'the config is right';
+	};
+
+subtest 'carriage returns' => sub {
+	my $path = make_file( 'crlf.ini', "a=1\r\n[s]\r\nb=2\r\n" );
+	my $message = q(Lines must end in newlines, but there's a carriage return in);
+
+	ok ! eval { $class->read_file( $path ); 1 }, 'read_file dies';
+	like $@, qr/\A$message \Q$path\E at \Q$0\E line /, 'the message names the file';
+	ok ! eval { $class->read_fh( open_file( $path, '<:raw' ) ); 1 }, 'read_fh dies';
+	like $@, qr/\A$message the filehandle at \Q$0\E line /, 'the message is right';
+
+	is_deeply $class->read_fh( open_file( $path, '<:crlf' ) )->as_hash, { '.' => { a => 1 }, s => { b => 2 } },
+		'a handle can convert them';
 	};
 
 package ScalarPath { use overload '""' => sub ( $self, @ ) { $$self }, fallback => 1; }
@@ -387,13 +400,13 @@ subtest 'a tied handle gives bytes' => sub {
 
 subtest 'reading loads nothing else' => sub {
 	my $lib  = $INC{'LinguINI.pm'} =~ s/LinguINI\.pm\z//r;
-	my $path = make_file( 'loads.ini', "\xEF\xBB\xBF\xC3\xA9 = \xE2\x98\xBA ; c\r\n" );
+	my $path = make_file( 'loads.ini', "\xEF\xBB\xBF\xC3\xA9 = \xE2\x98\xBA ; c\n" );
 	my $script = make_file( 'loads.pl', <<~'PERL' );
 		use v5.36;
 		use LinguINI;
 		my $before = join ',', sort keys %INC;
 		LinguINI->read_file( $ARGV[0] );
-		LinguINI->read_string( "a = 1 ; c\r\n" );
+		LinguINI->read_string( "a = 1 ; c\n" );
 		my $after = join ',', sort keys %INC;
 		print $before eq $after ? 'nothing' : $after;
 		PERL

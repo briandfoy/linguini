@@ -32,6 +32,10 @@ sub warning ( $type, $line, %rest ) {
 	return { type => $type, level => 'warning', line => $line, %rest };
 	}
 
+sub carriage ( $line, %rest ) {
+	return error( 'carriage-return', $line, %rest );
+	}
+
 sub syntax ( $line, $text ) {
 	return error( 'syntax', $line, text => $text );
 	}
@@ -46,8 +50,10 @@ my @table = (
 	[ 'blank lines',             "\n \t\n\n",                         [] ],
 	[ 'a good file',             "a=1\n; c\n[s] # c\nb = 2 ; c\n",    [] ],
 	[ 'no last line ending',     "[s]\na=1",                          [] ],
-	[ 'CRLF only',               "a=1\r\nb=2\r\n",                    [] ],
-	[ 'CR only',                 "a=1\rb=2\r",                        [] ],
+	[ 'CRLF line endings',       "a=1\r\nb=2\r\n",                    [ carriage( 1 ) ] ],
+	[ 'CR line endings',         "a=1\rb=2\r",                        [ carriage( 1 ) ] ],
+	[ 'only a carriage return',  "\r",                                [ carriage( 1 ) ] ],
+	[ 'a later one',             "a=1\n\n; c\r\n",                    [ carriage( 3 ) ] ],
 	[ 'a byte order mark',       "\x{FEFF}[s]\n",                     [] ],
 
 	[ 'a NUL character',         "a=1\nb=\0\n",                       [ warning( 'nul', 2 ) ] ],
@@ -59,7 +65,9 @@ my @table = (
 	[ 'a \\ in a comment',       "; c \\\nb\n",                       [ syntax( 2, 'b' ) ] ],
 	[ 'a \\ in quotes',          qq(a="C:\\dir\\"\nb\n),              [ syntax( 2, 'b' ) ] ],
 	[ 'a NUL in a second line',  "a=1\\\n\0\n",                       [ warning( 'nul', 2 ) ] ],
-	[ 'mixed endings inside',    "a=1\\\n2\r\nb=3\n",                 [ warning( 'mixed-line-endings', 2 ) ] ],
+	[ 'a continued one',         "a=1\\\r\n2\r\nb\r\n",               [ carriage( 1 ), syntax( 3, 'b' ) ] ],
+	[ 'one in a second line',    "a=1\n[s]\na=\0\\\n2\r\n",
+		[ warning( 'nul', 3 ), carriage( 4 ) ] ],
 	[ 'a continued repeat',      "a=1\\\n2\na=3\\\n4\n",
 		[ warning( 'repeated-key', 3, section => '.', key => 'a', first => 1 ) ] ],
 	[ 'a key in a value',        "[s]\ndir=C:\\dir\\\nport = 80\nb=2\n",
@@ -72,7 +80,7 @@ my @table = (
 	[ 'the line is as written',  "  abc ; c\n",                       [ syntax( 1, '  abc ; c' ) ] ],
 	[ 'a mark on a bad line',    "\x{FEFF}abc\n",                     [ syntax( 1, "\x{FEFF}abc" ) ] ],
 	[ 'every bad line',          "a\nb=1\n[\r\n=2",
-		[ syntax( 1, 'a' ), syntax( 3, '[' ), syntax( 4, '=2' ) ] ],
+		[ syntax( 1, 'a' ), carriage( 3 ), syntax( 3, '[' ), syntax( 4, '=2' ) ] ],
 
 	[ 'a repeated global key',   "a=1\na=2\n",
 		[ warning( 'repeated-key', 2, section => '.', key => 'a', first => 1 ) ] ],
@@ -135,22 +143,19 @@ my @table = (
 		[ warning( 'odd-space', 1, section => "s\xA0" ) ] ],
 	[ 'odd spaces inside',       "[a\xA0b]\na\xA0b=c\x{200B}d\n",     [] ],
 
-	[ 'mixed line endings',      "a=1\r\nb=2\nc=3\rd=4\n",            [ warning( 'mixed-line-endings', 2 ) ] ],
-	[ 'a later difference',      "a=1\n\n; c\r\n",                    [ warning( 'mixed-line-endings', 3 ) ] ],
-
 	[ 'the order in one line',   "[s]\nk=a;b\r\nk='a ;b'\r\n",
 		[
-		warning( 'mixed-line-endings', 2 ),
+		carriage( 2 ),
 		warning( 'repeated-key', 3, section => 's', key => 'k', first => 2 ),
 		warning( 'quoted-value', 3, section => 's', key => 'k', value => "'a ;b'" ),
 		warning( 'comment-in-value', 3, section => 's', key => 'k', value => "'a ;b'" ),
 		] ],
-	[ 'a section and its ending', "[s]\r\n[S]\n",
+	[ 'a section and its ending', "[s]\n[S]\r\n",
 		[
+		carriage( 2 ),
 		warning( 'section-case', 2, section => 'S', other => 's', first => 1 ),
-		warning( 'mixed-line-endings', 2 ),
 		] ],
-	[ 'only the errors on a bad line', "a=1\r\nabc\n",                [ syntax( 2, 'abc' ) ] ],
+	[ 'only the errors on a bad line', "a=1\nabc\0\n",                [ syntax( 2, "abc\0" ) ] ],
 
 	[ 'after a bad header',      qq([s]\na=1\n [bad\na='q'\na=2\nA=3\n[s]\na=4\n),
 		[
@@ -180,7 +185,8 @@ foreach my $row ( @table ) {
 subtest 'a file' => sub {
 	my $path = make_file( 'a.ini', "\xEF\xBB\xBFcaf\xC3\xA9=1\r\ncaf\xC3\xA9=2\r\n" );
 	is_deeply $class->check_file( $path ),
-		[ warning( 'repeated-key', 2, section => '.', key => "caf\xE9", first => 1, file => $path ) ],
+		[ carriage( 1, file => $path ),
+			warning( 'repeated-key', 2, section => '.', key => "caf\xE9", first => 1, file => $path ) ],
 		'the strings are decoded, and the path is there';
 
 	is_deeply $class->check_file( make_file( 'good.ini', "a=1\n" ) ), [], 'a good file has none';
@@ -222,8 +228,8 @@ subtest 'errors point at the caller' => sub {
 	};
 
 subtest 'the caller\'s things stay the same' => sub {
-	my $path  = make_file( 'leave.ini', "abc\r\n\xC3\xA9=1\n" );
-	my $text  = "\x{FEFF}abc\r\na=1\n";
+	my $path  = make_file( 'leave.ini', "abc\n\xC3\xA9=1\r\n" );
+	my $text  = "\x{FEFF}abc\na=1\r\n";
 	my $copy  = $text;
 	my @died;
 	local $SIG{__DIE__} = sub { push @died, @_ };

@@ -60,7 +60,7 @@ subtest 'reading' => sub {
 	foreach my $row ( @read ) {
 		my( $label, $line, $value ) = @$row;
 		# a line after it, and other lines that have comments and quotes
-		foreach my $text ( $line, "$line\nz=1\n", qq(a="1 ; 2"\n$line\r\nz=1 ; "2"\n) ) {
+		foreach my $text ( $line, "$line\nz=1\n", qq(a="1 ; 2"\n$line\nz=1 ; "2"\n) ) {
 			my $config = $class->read_string( $text );
 			is $config->global( 'k' ), $value, $label;
 			is $config->global( 'z' ), 1, "$label: the next line" if $text =~ /z/;

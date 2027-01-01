@@ -72,7 +72,7 @@ my @every_line = (
 	"6: warning: the value of 'Name' in the global section starts or ends with an odd space, and LinguINI keeps it",
 	"8: warning: [Server] differs only in case from [server] on line 7, and LinguINI keeps both",
 	"9: warning: [server] is also on line 7, and LinguINI merges them",
-	"10: warning: this line doesn't end the same way as the first line",
+	"10: error: the line has a carriage return, and LinguINI takes only newlines",
 	"12: warning: this line looks like the key 'port', but it's part of the value of 'dir' in [server]",
 	);
 

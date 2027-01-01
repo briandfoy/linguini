@@ -129,7 +129,8 @@ sub read_string ( $class, $text = undef ) {
 
 sub _parse ( $class, $text, $source ) {
 	$text =~ s/\A\x{FEFF}//;
-	$text =~ s/\r\n?/\n/g if index( $text, "\r" ) >= 0;
+	_croak( "Lines must end in newlines, but there's a carriage return in $source" )
+		if index( $text, "\r" ) >= 0;
 
 	# Remove the comments after values. First, in a value in quotes, put a \r
 	# before what looks like a comment marker, to hide it. There's no other \r.
@@ -396,7 +397,8 @@ Other whitespace, such as a no-break space, stays.
 
 =item *
 
-Lines can end in LF, CRLF, or CR, even mixed in one file.
+Lines end in newlines. C<\r\n> is not converted, and a C<\r> anywhere is an
+error.
 
 =item *
 

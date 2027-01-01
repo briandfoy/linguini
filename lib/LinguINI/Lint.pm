@@ -81,8 +81,16 @@ sub check_string ( $class, $text = undef ) {
 sub _check ( $text, $from_file ) {
 	local $SIG{__DIE__};  # the errors from the parser are caught here
 
-	# the lines are at the even indexes, each followed by its ending
-	my @parts = split /(\r\n|\r|\n)/, $text, -1;
+	# Report only the first \r, since some files have one in every line. The
+	# rest of the checks are for what the text would be with none.
+	my @problems;
+	if( ( my $at = index $text, "\r" ) >= 0 ) {
+		my $line = 1 + substr( $text, 0, $at ) =~ tr/\n//;
+		push @problems, { type => 'carriage-return', level => 'error', line => $line };
+		$text =~ tr/\r//d;
+		}
+
+	my @parts = split /\n/, $text, -1;
 
 	# the name of the current section, or undef if a bad header hides it
 	my $section = '.';
@@ -90,9 +98,8 @@ sub _check ( $text, $from_file ) {
 	# the line where each name was first used, and the first spelling of
 	# each name without regard to case
 	my( %sections, %section_spellings, %keys, %key_spellings );
-	my( @problems, $mixed );
 
-	my $last = ( @parts + 1 ) / 2;
+	my $last = @parts;
 	my $next = 1;
 
 	while( $next <= $last ) {
@@ -100,13 +107,9 @@ sub _check ( $text, $from_file ) {
 		my $number = $next;
 		my( @lines, @errors, @others );
 		while( 1 ) {
-			my( $part, $ending ) = @parts[ 2 * $next - 2, 2 * $next - 1 ];
+			my $part = $parts[ $next - 1 ];
 			push @errors, [ 'not-utf8', $next ] if $from_file and ! utf8::decode( $part );
 			push @others, [ 'nul', line => $next ] if index( $part, "\0" ) >= 0;
-			if( ! $mixed and defined $ending and $ending ne $parts[1] ) {
-				push @others, [ 'mixed-line-endings', line => $next ];
-				$mixed = 1;
-				}
 			push @lines, $part;
 			last if ++$next > $last or ! _continues( $part );
 			}
@@ -197,7 +200,7 @@ sub _check ( $text, $from_file ) {
 			}
 		}
 
-	return \@problems;
+	return [ sort { $a->{line} <=> $b->{line} } @problems ];
 	}
 
 # Whether the next line is part of this one. The parser knows, since a mark on
@@ -233,6 +236,11 @@ The rest are there when they apply:
 L<LinguINI> refuses a file that has any of these.
 
 =over 4
+
+=item carriage-return
+
+The line has a C<\r>, such as when lines end in C<\r\n>. Only the first such
+line is reported.
 
 =item not-utf8
 
@@ -290,11 +298,6 @@ a no-break space.
 =item nul
 
 The line has a NUL character.
-
-=item mixed-line-endings
-
-The line doesn't end the same way as the first line. Only the first such
-line is reported.
 
 =back
 

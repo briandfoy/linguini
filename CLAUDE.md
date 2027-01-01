@@ -45,6 +45,9 @@ core modules. This file is not distributed.
   die.
 * LinguINI reads and writes only UTF-8. Anyone who wants something else
   converts it.
+* Lines end in newlines, and a `\r` anywhere in the text is an error. brian:
+  "everything must be newline line endings, and \r\n is not converted". A
+  handle with a `:crlf` layer is one way to convert.
 * Every section name, key, and value that the module returns is a decoded
   string. `read_file` dies if the file isn't UTF-8, and `write` expects
   decoded strings from `set`.

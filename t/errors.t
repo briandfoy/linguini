@@ -22,7 +22,6 @@ my @table = (
 	[ 'a padded global key',      "a=1\n[ . ]\n",              2,    '[ . ]' ],
 	[ 'a commented global key',   "[.] ; c\n",                 1,    '[.]' ],
 	[ 'a comment hiding the =',   "key ; b=1\n",               1,    'key' ],
-	[ 'lines after CRLFs',        "a=1\r\n\r\nabc\r\n",        3,    'abc' ],
 	[ 'after a continued line',   "a=1 \\\n 2 \\\n 3\nabc\n",  4,    'abc' ],
 	[ 'a continued bad line',     "a=1\nb \\\n  c\n",          2,    'b c' ],
 	[ 'after a \\ in a comment',  "a=1 \\\n2\n; c \\\nabc\n",  4,    'abc' ],
@@ -38,6 +37,26 @@ foreach my $row ( @table ) {
 			'the message names the line and the caller';
 		};
 	}
+
+subtest 'carriage returns' => sub {
+	foreach my $row (
+		[ 'CRLF line endings',    "[s]\r\na=1\r\n" ],
+		[ 'CR line endings',      "[s]\ra=1\r" ],
+		[ 'one CRLF',             "[s]\na=1\r\n" ],
+		[ 'one at the end',       "a=1\r" ],
+		[ 'one in a value',       "a=1\r2\n" ],
+		[ 'one in quotes',        qq(a="1 \r; 2"\n) ],
+		[ 'one in a comment',     "; \r\n" ],
+		[ 'one before an error',  "a=1\r\nabc\n" ],
+		[ 'one after an error',   "abc\na=1\r\n" ],
+		) {
+		my( $label, $text ) = @$row;
+		my $line = __LINE__ + 1;
+		ok ! eval { $class->read_string( $text ); 1 }, "$label: it dies";
+		is $@, "Lines must end in newlines, but there's a carriage return in the string at $0 line $line.\n",
+			"$label: the message";
+		}
+	};
 
 subtest 'no text' => sub {
 	ok ! eval { $class->read_string( undef ); 1 }, 'read_string dies for undef';

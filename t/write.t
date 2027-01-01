@@ -74,7 +74,6 @@ my @table = (
 	[ 'an empty value', "a = \n", [], "a=\n" ],
 	[ 'no data', "; c\n\n", [], '' ],
 	[ 'nothing at all', '', [], '' ],
-	[ 'other line endings', "a=1\r\nb=2\rc=3", [], "a=1\nb=2\nc=3\n" ],
 	[ 'a byte order mark', "\x{FEFF}a=1\n", [], "a=1\n" ],
 	[ 'comment markers that aren\'t comments', "a=; x\nb ;=1\nc=#fff\n[d ;]\n", [],
 		"a=; x\nb ;=1\nc=#fff\n\n[d ;]\n" ],
@@ -409,7 +408,7 @@ subtest 'every kind of syntax' => sub {
 		"a=\nb = \n", "[0]\n0=0\n", "a=b=c\n", "; x=1\n  # y=2 ; z\na=1\n", "[s] ; c\n[t];c\n[u] # c\n",
 		"a=1 ; c\nb=2\t#\tc\nc=3 ;\nd = ; c\n", "a = #fff\nb=http://h/#f\nc=x;y\nd=1 ;c\ne=; x\n",
 		qq(a="x\\n"\n), "a[]=1\n", "a=1\na=2\n", "[s]\na=1\n[t]\n[s]\nb=2\n", "[s]\na=1\nA=2\n[S]\n",
-		"[s]\r\na=1\nb=2\r\r\nc=3", "\x{FEFF}[s]\na=\xE9\n", "\x{FEFF}a=\x{263A}\n", "[.a]\n[a.]\n[..]\n",
+		"\x{FEFF}[s]\na=\xE9\n", "\x{FEFF}a=\x{263A}\n", "[.a]\n[a.]\n[..]\n",
 		'', "\n \t\n\n",
 		);
 

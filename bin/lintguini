@@ -14,6 +14,7 @@ my $usage = <<~'USAGE';
 	USAGE
 
 my %message = (
+	'carriage-return' => sub ( $p ) { 'the line has a carriage return, and LinguINI takes only newlines' },
 	'not-utf8' => sub ( $p ) { "the line has bytes that aren't UTF-8" },
 	'nul'      => sub ( $p ) { "the line has a NUL character" },
 	'syntax'   => sub ( $p ) {
@@ -50,9 +51,6 @@ my %message = (
 			: exists $p->{key} ? 'the key ' . key_name( $p )
 			: "the section name [$p->{section}]";
 		"$what starts or ends with an odd space, and LinguINI keeps it";
-		},
-	'mixed-line-endings' => sub ( $p ) {
-		"this line doesn't end the same way as the first line";
 		},
 	);
 

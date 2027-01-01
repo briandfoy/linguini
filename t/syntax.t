@@ -28,7 +28,6 @@ my @table = (
 	[ 'repeated keys',          "a=1\na=2\n",               { '.' => { a => 2 } } ],
 	[ 'repeated sections',      "[s]\na=1\n[t]\n[s]\nb=2\n", { s => { a => 1, b => 2 }, t => {} } ],
 	[ 'case',                   "[s]\na=1\nA=2\n[S]\n",     { s => { a => 1, A => 2 }, S => {} } ],
-	[ 'mixed line endings',     "[s]\r\na=1\nb=2\r\r\nc=3", { s => { a => 1, b => 2, c => 3 } } ],
 	[ 'a byte order mark',      "\x{FEFF}a=\x{263A}\n",     { '.' => { a => "\x{263A}" } } ],
 	[ 'the bytes of a mark',    "\xEF\xBB\xBFa=1\n",       { '.' => { "\xEF\xBB\xBFa" => 1 } } ],
 	[ 'NUL characters',         "a\0b=\0\n[\0]\n",         { '.' => { "a\0b" => "\0" }, "\0" => {} } ],
@@ -38,7 +37,7 @@ my @table = (
 
 	[ 'a continued value',      "a=1 \\\n  2\nb=3\n",       { '.' => { a => '1 2', b => 3 } } ],
 	[ 'only its own spaces',    "a=1\\\n \t2\nb=3 \t\\\n4",   { '.' => { a => '12', b => "3 \t4" } } ],
-	[ 'three lines, and CRLFs', "a=1\\\r\n2\\\r\n3\r\nb=4", { '.' => { a => 123, b => 4 } } ],
+	[ 'three lines',            "a=1\\\n2\\\n3\nb=4",       { '.' => { a => 123, b => 4 } } ],
 	[ 'spaces after the \\',    "a=1\\ \t\n2\n",            { '.' => { a => 12 } } ],
 	[ 'a comment after the \\', "a=1 \\ ; c\n2 ; d\nb=3\n", { '.' => { a => '1 2', b => 3 } } ],
 	[ 'a \\ in a comment',      "; c \\\na=1 ; d \\\n[s] ; e \\\nb=2\n", { '.' => { a => 1 }, s => { b => 2 } } ],
@@ -61,7 +60,7 @@ foreach my $row ( @table ) {
 	}
 
 subtest 'the caller\'s string stays the same' => sub {
-	my $text = "a=1 ; c\r\n";
+	my $text = "a=1 ; c\n";
 	my $copy = $text;
 	$class->read_string( $text );
 	is $text, $copy, 'the string is unchanged';
