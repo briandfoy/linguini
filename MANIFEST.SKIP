@@ -21,3 +21,5 @@ nytprof
 ^\.downstream\.json
 ^cpan_tester_reports/
 ^plans/
+\.superpowers/
+\plans/
